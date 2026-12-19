@@ -14,6 +14,8 @@
 
 ### BUG-151：Data Action Task 寫回表單後缺少對應快照
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。寫回後建立 SYSTEM_TASK_APPLY 快照，FmDataActionTaskDelegateTest 通過。
+
 - 嚴重度：高。性質：System Task 表單稽核缺口；目前無執行資料，屬程式碼推論。
 - 預期：`backend/doc/33-SystemTask與DataActionTask規劃.md` 第 162 行要求寫回 `FORM_DATA` 時同步 Flowable 變數、表單資料，並定義 Revision、Snapshot 與並發規則，避免待辦、歷程快照與 Gateway 看到不同資料；`backend/doc/04-流程與表單規格.md` 要求有效動作保留不可變快照。
 - 實際：`FmDataActionTaskDelegate.execute()` 在 response mapping 非空時更新 Flowable 變數，接著 `persistFormData()` 呼叫 `updateDataContent()`。Mapper 同時增加 `REVISION_NO` 與 `LOCK_VERSION`，但這條 Delegate 路徑沒有建立 `fm_form_snapshot`。若後續 Task 或查詢依快照還原該 revision，會缺少 Data Action 產生的版本；相對地 Groovy 寫回路徑在增加 revision 後建立快照。
@@ -25,6 +27,8 @@
 - `FmDataActionTaskDelegateTest` 驗證寫回建立相同內容與 revision 的快照，無 Response Mapping 時不寫快照；Maven 定向測試通過。尚未以 Flowable／MariaDB 實際執行驗證交易回滾與歷程畫面。
 
 ### BUG-152：Data Action Task 的 Response Mapping 可寫入未經表單 Schema 驗證的欄位
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。發布時逐張驗證目標欄位的測試通過，執行端另呼叫 formSubmissionValidator。
 
 - 嚴重度：高。性質：System Task 表單資料完整性；目前無 System Task 配置及執行紀錄，屬程式碼推論。
 - 預期：`backend/doc/33-SystemTask與DataActionTask規劃.md` 第 158 行要求 Response Mapping 的 `FORM_DATA` 目標為已發布表單 Schema 中存在、型別相容且允許持久化的欄位；`backend/doc/04-流程與表單規格.md` 規定 Runtime 只接受 Schema 定義的欄位並在後端重新驗證。
@@ -44,6 +48,8 @@
 
 ### BUG-169：Data Action Task 發布驗證使用不存在的 STEP_NO 欄位排序
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。發布驗證按既有欄位排序的測試通過。
+
 - 嚴重度：高。性質：Java／MyBatis 發布阻斷；SQL 錯誤已以 MariaDB 唯讀查詢確認，未發布新流程重現。
 - 預期：含 DATA_ACTION Service Task 的流程應能查出固定 Action Version 的 SQL Step，完成 Request／Response Mapping 驗證後發布。
 - 實際：`FmDataActionTaskPublishValidator.validateMappings()` 呼叫 `stepService.selectListByParams(params, "STEP_NO", "ASC")`。`FmDataActionStepMapper.xml` 會把 `orderBy` 放入 `ORDER BY ${orderBy}`，但 `fm_data_action_step` 表與 Mapper 的 Step 排序欄位是 `EXECUTION_ORDER`，沒有 `STEP_NO`。`validateMappings()` 對每個 DATA_ACTION Task 都執行這個查詢，包含 Response Mapping 為空的情況；因此前面 Action／Version 驗證通過後，流程發布會因未知欄位而失敗。
@@ -53,6 +59,8 @@
 - **BUG-169 已修正**：核對資料表、Mapper 與發布驗證，確認 `STEP_NO` 不存在，並非誤判。Step 查詢改以 `EXECUTION_ORDER` 排序；`FmDataActionTaskPublishValidatorTest` 驗證查詢欄位，目標測試通過。未在 MariaDB 實際發布流程。
 
 ### BUG-170：Response Mapping 可引用停用 Step，Runtime 將缺失結果寫成 null
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。停用 Step 不可作為回應來源的發布測試通過。
 
 - 修正狀態：**已修正（2026-10-08；2026-10-10 複核）**。發布驗證目前只收集 `STATUS=ACTIVE` 且 `ResultMode` 非 `NONE` 的 Step Result Key；下方「實際」為修正前行為。複核現行程式後確認不需重複修改。
 

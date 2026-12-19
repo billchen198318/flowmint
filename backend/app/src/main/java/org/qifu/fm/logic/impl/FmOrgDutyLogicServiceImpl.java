@@ -115,8 +115,7 @@ public class FmOrgDutyLogicServiceImpl implements IFmOrgDutyLogicService {
 		tenantAccessGuard.requireAccess(duty.getTenantId());
 		duty.setStatus("INACTIVE");
 		Date now = new Date();
-		if (!duty.getEffectiveFrom().after(now)
-				&& (duty.getEffectiveTo() == null || duty.getEffectiveTo().after(now))) {
+		if (FmDeactivationPeriod.canShorten(duty.getEffectiveFrom(), duty.getEffectiveTo(), now)) {
 			duty.setEffectiveTo(now);
 		}
 		dutyService.update(duty);
@@ -174,8 +173,7 @@ public class FmOrgDutyLogicServiceImpl implements IFmOrgDutyLogicService {
 		}
 		employeeDuty.setStatus("INACTIVE");
 		Date now = new Date();
-		if (!employeeDuty.getEffectiveFrom().after(now)
-				&& (employeeDuty.getEffectiveTo() == null || employeeDuty.getEffectiveTo().after(now))) {
+		if (FmDeactivationPeriod.canShorten(employeeDuty.getEffectiveFrom(), employeeDuty.getEffectiveTo(), now)) {
 			employeeDuty.setEffectiveTo(now);
 		}
 		employeeDutyService.update(employeeDuty);

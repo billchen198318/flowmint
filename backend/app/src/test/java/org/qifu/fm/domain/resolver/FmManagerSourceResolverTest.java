@@ -28,6 +28,19 @@ import tools.jackson.databind.ObjectMapper;
 class FmManagerSourceResolverTest {
 
     @Test
+    void explicitManagerCannotBeAnotherAssignmentOfSameEmployee() throws Exception {
+        var assignments = mock(IFmEmployeeOrgAssignmentService.class);
+        var resolver = new FmAssignmentResolverService(null, assignments, null, null, null,
+                null, null, null, null, null, null, null, null, null, new ObjectMapper());
+        var applicant = assignment("a", "own", "same");
+        applicant.setManagerSource("EXPLICIT");
+        applicant.setDirectManagerAssignmentId("b");
+        when(assignments.selectListByParams(anyMap()))
+                .thenReturn(result(List.of(assignment("b", "parent", "same"))));
+        assertNull(resolver.managerAssignment("tenant", applicant));
+    }
+
+    @Test
     void resolvesOwnAndParentFormalHeadsThroughActiveAssignments() throws Exception {
         IFmEmployeeService employees = mock(IFmEmployeeService.class);
         IFmEmployeeOrgAssignmentService assignments = mock(IFmEmployeeOrgAssignmentService.class);
@@ -75,6 +88,8 @@ class FmManagerSourceResolverTest {
         applicant.setManagerSource("PARENT_HEAD");
         assertEquals("parent-manager", resolver.managerAssignment("tenant", applicant)
                 .getEmployeeOrgAssignmentId());
+        applicant.setEmployeeId("e2");
+        assertNull(resolver.managerAssignment("tenant", applicant));
         applicant.setManagerSource("NONE");
         assertNull(resolver.managerAssignment("tenant", applicant));
     }

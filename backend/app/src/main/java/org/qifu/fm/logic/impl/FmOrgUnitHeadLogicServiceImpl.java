@@ -96,8 +96,7 @@ public class FmOrgUnitHeadLogicServiceImpl implements IFmOrgUnitHeadLogicService
 		tenantAccessGuard.requireAccess(value.getTenantId());
 		value.setStatus("INACTIVE");
 		Date now = new Date();
-		if (!value.getEffectiveFrom().after(now)
-				&& (value.getEffectiveTo() == null || value.getEffectiveTo().after(now))) {
+		if (FmDeactivationPeriod.canShorten(value.getEffectiveFrom(), value.getEffectiveTo(), now)) {
 			value.setEffectiveTo(now);
 		}
 		headService.update(value);

@@ -5,8 +5,11 @@ import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.List;
@@ -158,7 +161,7 @@ class FmTenantAccountActivationTest {
     }
 
     @Test
-    void globalActivationPreservesTenantMembership() throws Exception {
+    void globalActivationAndDeactivationPreserveTenantMembership() throws Exception {
         IFmTenantService tenants = mock(IFmTenantService.class);
         IFmTenantAccountService memberships = mock(IFmTenantAccountService.class);
         @SuppressWarnings("unchecked")
@@ -190,7 +193,23 @@ class FmTenantAccountActivationTest {
                 accounts, roles, mock(PasswordEncoder.class), mock(FmAccountTokenRevoker.class));
         logic.activateAccount("T-OID", "user");
 
-        verify(accounts).update(account);
+        assertEquals("Y", account.getOnJob());
+        assertEquals("INACTIVE", membership.getStatus());
+
+        Date future = new Date(System.currentTimeMillis() + 86_400_000L);
+        membership.setEffectiveFrom(future);
+        membership.setStatus("ACTIVE");
+        DefaultResult<List<TbUserRole>> emptyRoles = new DefaultResult<>();
+        emptyRoles.setValue(List.of());
+        when(roles.selectListByParams(anyMap())).thenReturn(emptyRoles);
+
+        logic.deactivateAccount("T-OID", "user");
+
+        assertEquals("N", account.getOnJob());
+        assertEquals("ACTIVE", membership.getStatus());
+        assertEquals(future, membership.getEffectiveFrom());
+        assertNull(membership.getEffectiveTo());
+        verify(accounts, times(2)).update(account);
         verify(memberships, never()).update(any(FmTenantAccount.class));
     }
 }

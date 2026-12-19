@@ -6,6 +6,8 @@
 
 ### BUG-020：非系統管理員的營運角色未受 Tenant membership 限制
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。營運查詢與改派角色跨租戶拒絕測試通過。
+
 - 嚴重度：高。性質：Java 跨 Tenant 權限邊界；目前 Incident 0 筆，無實際資料可重現。
 - 預期：全域 `FLOWMINT_OPERATIONS` 角色表示可使用營運程式，非系統管理員仍應只存取有權限的 Tenant；`backend/doc/17-QIFU4帳號與Role邊界.md` 說明全域 Program Role 與 Tenant 資料授權分離。
 - 實際：`FmIncidentOperationsLogicServiceImpl.incidents()`、`reassign()` 等入口只呼叫 `requireOperator()`；該方法只檢查 `UserUtils.isAdmin()` 或全域 `FLOWMINT_OPERATIONS`，不檢查操作人的目標 Tenant membership。`requireReassignOperator()` 對全域 `FLOWMINT_REASSIGN` 亦同。目標員工的 membership 有查，但操作人的沒有。持有營運角色的非管理員可把 Header 的 Tenant ID 指向其他 Tenant 查詢 Incident 或操作流程。

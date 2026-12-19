@@ -141,7 +141,7 @@ public class FMPROG005D0001Controller extends CoreApiSupport {
     @PostMapping("/version/publish")
     public ResponseEntity<DefaultControllerJsonResultObj<FmFormDefView>> publish(
             @RequestBody Map<String, String> body) {
-        return result(() -> formDefLogicService.publish(body.get("oid")));
+        return result(() -> formDefLogicService.publish(body.get("oid"), body.get("expectedContentSha256")));
     }
 
     @ControllerMethodAuthority(programId = "FM_PROG005D0001Q", check = true)

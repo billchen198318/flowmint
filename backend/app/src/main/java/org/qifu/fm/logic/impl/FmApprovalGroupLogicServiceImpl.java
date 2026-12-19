@@ -173,8 +173,7 @@ public class FmApprovalGroupLogicServiceImpl implements IFmApprovalGroupLogicSer
 		}
 		member.setStatus("INACTIVE");
 		Date now = new Date();
-		if (!member.getEffectiveFrom().after(now)
-				&& (member.getEffectiveTo() == null || member.getEffectiveTo().after(now))) {
+		if (FmDeactivationPeriod.canShorten(member.getEffectiveFrom(), member.getEffectiveTo(), now)) {
 			member.setEffectiveTo(now);
 		}
 		memberService.update(member);

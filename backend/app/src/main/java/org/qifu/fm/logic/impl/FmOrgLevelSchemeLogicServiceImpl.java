@@ -139,8 +139,7 @@ public class FmOrgLevelSchemeLogicServiceImpl implements IFmOrgLevelSchemeLogicS
 		for (FmOrgApprovalLevel v : old.values())
 			if (!seen.contains(v.getOid())) {
 				v.setStatus("INACTIVE");
-				if (!v.getEffectiveFrom().after(now)
-						&& (v.getEffectiveTo() == null || v.getEffectiveTo().after(now)))
+				if (FmDeactivationPeriod.canShorten(v.getEffectiveFrom(), v.getEffectiveTo(), now))
 					v.setEffectiveTo(now);
 				levels.update(v);
 			}

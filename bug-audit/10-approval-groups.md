@@ -6,12 +6,16 @@
 
 ### BUG-010：同一員工無法設定不重疊的多段群組成員期間
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。validateDuplicateMember 採嚴格早於比較期間兩端，相鄰期間不重疊。
+
 - 嚴重度：中。性質：Java 期間驗證。
 - 預期：群組成員可設定生效起迄日；同一員工的兩段不重疊有效期間應可分別保存，用於預先安排輪值或恢復加入。
 - 實際：`FmApprovalGroupLogicServiceImpl.validateDuplicateMember()` 只要同一群組、同一員工存在任一 `STATUS='ACTIVE'` 記錄，就拒絕另一筆 `ACTIVE` 記錄；沒有比較兩段 `EFFECTIVE_FROM`、`EFFECTIVE_TO` 是否重疊。例如原期間為 1 月、第二段為 3 月，仍會被拒絕。
 - 證據：`backend/app/src/main/java/org/qifu/fm/logic/impl/FmApprovalGroupLogicServiceImpl.java` 的 `validateDuplicateMember()`。MariaDB `SHOW INDEX FROM fm_approval_group_member` 顯示唯一鍵包含 `EFFECTIVE_FROM`，資料結構允許不同起始日；目前有群組 12 筆、成員 30 筆，未異動資料做重現。
 
 ### BUG-078：發布後修改群組派送方式不會重新檢查既有流程政策
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。變更群組派送方式前有 requireNoPublishedReference 檢查，靜態確認。
 
 - 嚴重度：高。性質：群組設定與流程政策一致性。
 - 預期：已發布流程引用群組時，變更群組 `ASSIGNMENT_MODE` 應避免讓後續工作與已發布 Task Policy 的派送方式不一致，或要求重新發布／明確處理版本。
@@ -21,6 +25,8 @@
 
 ### BUG-079：群組成員候選與儲存忽略員工有效期間
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。候選與儲存使用 employeeMap，依目前時間檢查員工起訖日。
+
 - 嚴重度：中。性質：Java 參照驗證。
 - 預期：新增或更新群組成員時，員工應在其有效期間內，不能只依 `STATUS` 判定可用。
 - 實際：`employeeMap()` 只按 Tenant 與 `STATUS='ACTIVE'` 查員工；`employeeOptions()` 及 `requiredEmployee()` 直接使用該清單，沒有檢查員工 `EFFECTIVE_FROM`／`EFFECTIVE_TO`。尚未生效或已到期但狀態仍啟用的員工可被保存為成員，直到 Runtime 解析時才可能失敗。
@@ -28,6 +34,10 @@
 - 驗證：目前沒有未來或到期但仍啟用的員工，未做異動重現。
 
 ### BUG-080：停用未來生效成員會違反日期約束
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。成員停用使用 canShorten，共用期間邊界測試通過。
+
+- **2026-12-19 邊界補修已修正**。停用時間與生效時間相同時，原判斷會將截止時間設為生效時間，違反日期約束。現保留原期間並停用。共用測試 FmDeactivationPeriodTest 已重現原判斷的錯誤。
 
 - 嚴重度：中。性質：Java 停用時間與 MariaDB CHECK。
 - 預期：管理員可在成員生效前撤銷配置，停用應成功或給出明確限制。
@@ -37,6 +47,8 @@
 
 ### BUG-081：群組成員失效時間無法由編輯畫面清除
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。成員更新 SQL 固定寫入 EFFECTIVE_TO，靜態確認可清空。
+
 - 嚴重度：中。性質：Vue 編輯與 MyBatis NULL 欄位寫入。
 - 預期：清空成員編輯畫面的失效時間後，`fm_approval_group_member.EFFECTIVE_TO` 應為 `NULL`。
 - 實際：`ApprovalGroupForm.vue` 把空欄送成 `effectiveTo: null`，`saveMember()` 也設 Entity 欄位為 `null`；`FmApprovalGroupMemberMapper.xml` 的 `update` 只在 `effectiveTo != null` 時寫入，舊截止時間仍保留。
@@ -44,6 +56,8 @@
 - 驗證：DDL 允許截止時間為 `NULL`；現有成員均無非空截止時間，尚無現成資料可重現清空操作。
 
 ### BUG-082：簽核群組管理端未檢查操作人 Tenant membership
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。靜態核對群組及成員服務的租戶授權檢查。
 
 - 嚴重度：高。性質：Java 權限邊界。
 - 預期：群組及成員的查詢、建立、更新、停用和員工候選應驗證操作人的 Tenant 存取權。

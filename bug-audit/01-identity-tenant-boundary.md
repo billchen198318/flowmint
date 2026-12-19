@@ -6,6 +6,8 @@
 
 ### BUG-001：設計端 Tenant 存取檢查未檢查 Tenant 狀態
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。既有修正仍在。FmTenantAccessGuard 在管理員豁免前檢查租戶狀態。FmTenantAccessGuardTest 3 項通過，含停用租戶拒絕管理員。
+
 - 修正狀態：**已修正（2026-10-06）**。`FmTenantAccessGuard` 現在先確認 Tenant 為 `ACTIVE`，管理員也不能存取停用 Tenant；可用 Tenant 清單排除停用資料。`FmTenantAccessGuardTest` 3 個測試通過。未在停用 Tenant 的實際部署資料重現。
 
 - 嚴重度：中。性質：Java 權限邊界；MariaDB 現有資料沒有停用 Tenant，因此尚未做實際重現。
@@ -14,6 +16,8 @@
 - 證據：`backend/app/src/main/java/org/qifu/fm/domain/tenant/FmTenantAccessGuard.java`；`FmFormDefLogicServiceImpl`、`FmProcessDefLogicServiceImpl` 等呼叫 `requireAccess()`。MariaDB 唯讀查詢顯示目前 `fm_tenant` 全部為 `ACTIVE`，無停用資料可重現。
 
 ### BUG-037：更新 Token 可用自己的 refresh token 指定其他帳號發證
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。既有修正仍在。靜態確認 refreshNewToken 依已驗證的 Refresh Token 查得 userId 並據此發證。未實測 HTTP 換發。
 
 - 修正狀態：**已修正（2026-10-06）**。`AuthController.refreshNewToken()` 只從已驗證 refresh token 對應的 token store 紀錄取得發證帳號，忽略 request body 的 `username`。Maven 編譯通過；未以真實 Token 呼叫 API 驗證。
 
@@ -24,6 +28,8 @@
 
 ### BUG-038：登出只清 Cookie，已核發的 Token 仍可使用至到期
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。既有修正仍在。靜態確認 logout 讀取兩種 Cookie，並呼叫 TokenStoreBuilder.revoke 刪除對應紀錄。未實測登出後的 Token 驗證。
+
 - 複核與修正狀態：**程式路徑確認，已修正（2026-10-06）**。原 `logout()` 確實只清 Cookie，驗證仍依 token store。現在登出會依請求 Cookie 中的 Access／Refresh Token 刪除對應 token store 紀錄，再清 Cookie；沒有 Cookie 的請求不撤銷其他 session。尚未用真實 Token 執行 HTTP 重現。
 
 - 嚴重度：中。性質：Java Session／Token 生命週期；目前 token store 有 3 筆，未用實際 Token 呼叫 API。
@@ -32,6 +38,8 @@
 - 證據：`backend/app/src/main/java/org/qifu/core/api/AuthController.java` 的 `logout()`；`backend/app/src/main/java/org/qifu/core/config/WebSecurityConfig.java` 的 `jwtDecoder()`；`backend/base/src/main/java/org/qifu/base/support/TokenStoreValidateBuilder.java`。MariaDB 只查 token store 筆數，未讀取或揭露 Token 值。
 
 ### BUG-039：停用全域帳號後，已核發 Token 仍可驗證與更新
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。既有修正仍在。靜態確認 TokenStoreValidateBuilder 的 Access、Refresh 驗證與換發帳號查詢均要求 ON_JOB 為 Y。未連線 MariaDB 驗證。
 
 - 複核與修正狀態：**程式路徑確認，已修正（2026-10-06）**。原 Access／Refresh 驗證 SQL 沒有帳號狀態條件。現在 token store 驗證及以 Refresh Token 查帳號時，皆要求對應 `tb_account.ON_JOB='Y'`。現有資料無停用帳號與有效 Token，尚未做實際重現。
 
@@ -42,6 +50,8 @@
 
 ### BUG-040：登入失敗回應仍會被前端當作成功登入
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。既有修正仍在。登入頁和 middleware 均使用 isValidAuthResponse。Node 載入原函式，1 組成功與 6 組無效回應均符合預期。未操作瀏覽器。
+
 - 複核與修正狀態：**程式路徑確認，已修正（2026-10-06）**。原登入頁與 middleware 只判斷回應物件是否存在；現在要求 `onJob='Y'`、非空 `userId` 及兩個成功 Token 標記，失敗時清除本地狀態並返回登入頁。尚未以錯誤密碼執行瀏覽器驗證。
 
 - 嚴重度：低。性質：Vue 登入狀態；只影響前端顯示與導頁，後端驗證仍會拒絕無效 Cookie。
@@ -51,6 +61,8 @@
 
 ### BUG-041：快速切換 Tenant 時，舊請求可覆蓋目前工作台資料
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。既有修正仍在。Node 載入 loadWorkspace，模擬 A → B → A 切換，依第 2、3、1 次順序回應。舊回應未覆寫待辦或提前結束載入。未操作瀏覽器。
+
 - 複核與修正狀態：**程式路徑確認，已修正（2026-10-06）**。原 `loadWorkspace()` 完成後無條件寫入共用狀態。現在每次載入記錄請求序號與 Tenant，切換時清空舊資料，過期回應不得覆蓋目前畫面。現有資料僅一個 Tenant，尚未以雙 Tenant 操作重現。
 
 - 嚴重度：中。性質：Vue 非同步狀態競態；目前只有一個 Tenant，沒有跨 Tenant 畫面資料可實際重現。
@@ -59,6 +71,8 @@
 - 證據：`frontend-v-nx/pages/workspace.vue` 的 `watch(tenantId, loadWorkspace)`、`loadWorkspace()`。MariaDB 唯讀查詢與既有盤查顯示目前僅一個 Tenant，`fm_tenant_account` 140 筆且沒有逾期或未生效的 ACTIVE membership；無兩 Tenant 情境可直接重現。資料庫 `SHOW CREATE TABLE fm_tenant_account` 確認 Tenant／Account 唯一鍵與有效期間 CHECK，未修改資料。
 
 ### BUG-051：啟用 LDAP 登入時可繞過既有帳號的全域停用狀態
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。既有修正仍在。靜態確認 loadFromLDAP 在驗證後檢查本地同名帳號，拒絕未啟用的既有帳號。未連線 LDAP 實測。
 
 - 複核與修正狀態：**條件式程式路徑確認，已修正（2026-10-06）**。原 LDAP 成功即建立啟用的 `User`，沒有讀取本地既有帳號狀態。現在 LDAP 驗證後查詢本地同名帳號，若存在且 `ON_JOB` 非 `Y` 即拒絕；查詢失敗亦拒絕登入。LDAP 目前關閉，未做實際登入重現。
 

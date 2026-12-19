@@ -7,6 +7,7 @@ import org.qifu.base.model.DefaultResult;
 import org.qifu.fm.dto.command.FmProcessDefCommand;
 import org.qifu.fm.dto.command.FmProcessCategoryCommand;
 import org.qifu.fm.dto.command.FmProcessVersionCommand;
+import org.qifu.fm.dto.command.FmProcessPublishCommand;
 import org.qifu.fm.dto.command.FmResolverPreviewCommand;
 import org.qifu.fm.dto.view.FmOptionView;
 import org.qifu.fm.dto.view.FmProcessCategoryView;
@@ -30,7 +31,7 @@ public interface IFmProcessDefLogicService {
 
     DefaultResult<FmProcessDefView> createVersion(String processDefOid) throws ServiceException;
 
-    DefaultResult<FmProcessDefView> publish(String versionOid) throws ServiceException;
+    DefaultResult<FmProcessDefView> publish(FmProcessPublishCommand command) throws ServiceException;
 
     DefaultResult<List<FmOptionView>> tenantOptions() throws ServiceException;
     DefaultResult<List<FmProcessCategoryView>> categoryOptions(String tenantId)

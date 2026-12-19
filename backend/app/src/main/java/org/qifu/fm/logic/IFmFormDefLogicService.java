@@ -25,7 +25,7 @@ public interface IFmFormDefLogicService {
     DefaultResult<FmFormDefView> createVersion(String formDefOid)
             throws ServiceException;
 
-    DefaultResult<FmFormDefView> publish(String versionOid) throws ServiceException;
+    DefaultResult<FmFormDefView> publish(String versionOid, String expectedContentSha256) throws ServiceException;
 
     DefaultResult<List<FmOptionView>> tenantOptions() throws ServiceException;
 }

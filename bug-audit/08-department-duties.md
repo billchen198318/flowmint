@@ -6,12 +6,16 @@
 
 ### BUG-009：職務擔任人可綁定未生效或已到期的部門任職
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。靜態核對候選及儲存兩處均採 currentlyEffective 篩選任職。
+
 - 嚴重度：中。性質：Java 參照驗證與 Vue 候選清單。
 - 預期：擔任部門職務的人員應有該部門有效任職。
 - 實際：`FmOrgDutyLogicServiceImpl.requiredAssignment()` 只檢查任職 `STATUS='ACTIVE'`、Tenant 和部門，沒有檢查任職的生效與失效時間；`assignmentOptions()` 使用的候選資料也需依有效期間過濾。即使任職已到期，只要狀態仍是 `ACTIVE`，就能保存職務擔任人。
 - 證據：`backend/app/src/main/java/org/qifu/fm/logic/impl/FmOrgDutyLogicServiceImpl.java` 的 `requiredAssignment()`。MariaDB 唯讀查詢顯示目前 `fm_org_duty` 和 `fm_employee_duty` 均為 0 筆，無既有資料可重現；未修改資料。
 
 ### BUG-071：編輯職務可換部門卻未處理既有擔任人
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。靜態確認職務已有擔任紀錄時禁止更換部門。
 
 - 嚴重度：高。性質：Java 參照一致性與 Resolver。
 - 預期：職務更換部門時，既有擔任人的部門任職應重新驗證，或禁止直接更換職務所屬部門。
@@ -21,6 +25,10 @@
 
 ### BUG-072：停用未來生效職務或擔任人會違反日期約束
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。職務及擔任人均使用 canShorten，期間邊界測試通過。未執行職務資料庫交易。
+
+- **2026-12-19 邊界補修已修正**。停用時間與生效時間相同時，原判斷會將截止時間設為生效時間，違反日期約束。現保留原期間並停用。共用測試 FmDeactivationPeriodTest 已重現原判斷的錯誤。
+
 - 嚴重度：中。性質：Java 停用時間與 MariaDB CHECK。
 - 預期：未來生效的職務與擔任人可在生效前撤銷，停用應成功或回傳明確限制。
 - 實際：`deactivate()` 和 `deactivateAssignee()` 在截止時間為空或晚於現在時設 `EFFECTIVE_TO=now`；若原 `EFFECTIVE_FROM` 在未來，便違反 `CK_FM_DUTY_DATE` 或 `CK_FM_ED_DATE`，交易回滾。
@@ -28,6 +36,8 @@
 - 驗證：兩表目前皆空，未執行停用測試。
 
 ### BUG-073：職務及擔任人的失效時間無法由編輯畫面清除
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。職務與擔任人 Mapper 均直接更新 EFFECTIVE_TO，靜態確認可傳空值。
 
 - 嚴重度：中。性質：Vue 編輯與 MyBatis NULL 欄位寫入。
 - 預期：清空編輯畫面的失效時間後，對應 `EFFECTIVE_TO` 應更新為 `NULL`。
@@ -37,6 +47,8 @@
 
 ### BUG-074：部門職務管理端未檢查操作人 Tenant membership
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。靜態核對 FmOrgDutyLogicServiceImpl 的租戶存取檢查，未實測跨租戶請求。
+
 - 嚴重度：高。性質：Java 權限邊界。
 - 預期：職務及擔任人的查詢、建立、更新、停用與候選資料應驗證操作人的 Tenant 權限。
 - 實際：Controller 清單可不帶 Tenant，其他端點以請求 Tenant 或 OID 存取；Logic 驗證部門與任職參照但沒有 `FmTenantAccessGuard` 或等價 membership 檢查。`update()` 核對資料 Tenant 與請求 Tenant 相等，仍未核對操作人。
@@ -44,6 +56,8 @@
 - 驗證：資料庫只有單一 Tenant，沒有跨 Tenant 重現資料。
 
 ### BUG-075：ORG_DUTY 解析未優先選主要擔任人
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。解析查詢以 IS_PRIMARY DESC 優先，再按起日與識別碼排序。未實測資料庫排序。
 
 - 嚴重度：中。性質：Resolver 候選排序。
 - 預期：職務設定主要擔任人後，當簽核規則只允許一位候選人時，應先選該主要擔任人。

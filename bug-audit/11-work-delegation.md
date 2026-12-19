@@ -4,6 +4,8 @@
 
 ### BUG-011：代理帳號候選與儲存驗證忽略 membership 有效期間及帳號啟用狀態
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。accountLabels 檢查租戶資格期間及帳號 ON_JOB，靜態確認。
+
 - 嚴重度：中。性質：Java 參照驗證；目前代理設定 0 筆，無現成資料可重現。
 - 預期：被代理人與代理人在代理生效期間都應具備有效 Tenant membership 與啟用帳號；前端候選名單不應把已失效帳號顯示為可用。
 - 實際：`FmWorkflowDelegationLogicServiceImpl.accountLabels()` 只查 `fm_tenant_account.STATUS='ACTIVE'`，未檢查 `EFFECTIVE_FROM`／`EFFECTIVE_TO`，也未查全域 `tb_account.ON_JOB`。`validate()` 以此候選 Map 判定被代理人與代理人有效，故可儲存指向已過期 membership 或停用登入帳號的代理設定。Vue 帳號候選同樣由 `accountOptions()` 取得。
@@ -11,12 +13,16 @@
 
 ### BUG-083：工作代理管理端未檢查操作人 Tenant membership
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。靜態核對代理服務的租戶授權檢查。
+
 - 嚴重度：高。性質：Java 跨 Tenant 權限邊界；目前只有一個 Tenant，無跨 Tenant 實測資料。
 - 預期：具備程式操作權限的非系統管理員，只能查詢及維護自身有權存取的 Tenant 代理設定；以 OID 操作時也須驗證該筆資料的 Tenant。
 - 實際：`/findPage` 可省略 Tenant 篩選查詢全表；`/tenant-options` 列出所有啟用 Tenant；`/account-options`、`/group-options` 直接使用請求 Tenant；`/load`、`/update`、`/deactivate` 依 OID 載入或修改。Logic 僅驗證代理設定參照，未對操作人的 Tenant membership 呼叫 `FmTenantAccessGuard` 或等價檢查。Controller 的 Program 權限只限制功能入口，沒有把資料限於操作人所屬 Tenant。
 - 證據：`FMPROG003D0002Controller` 全端點、`FmWorkflowDelegationLogicServiceImpl` 的 `create()`／`load()`／`update()`／`deactivate()`／選項方法，以及 Mapper 的 `findPage` 與 `selectByPrimaryKey`。MariaDB 唯讀查詢顯示 `fm_tenant` 1 筆，無跨 Tenant 操作可實測。
 
 ### BUG-084：代理期間重疊檢查在併發建立時沒有資料庫保護
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。重疊檢查使用 selectOverlappingActiveForUpdate，Mapper 測試通過。未實測並行交易。
 
 - 嚴重度：中。性質：Java／MariaDB 併發一致性；代理表目前 0 筆，未以併發請求重現。
 - 預期：同一 Tenant、被代理人及代理範圍的啟用期間不可重疊；兩個同時建立的請求也須維持此限制。

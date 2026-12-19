@@ -6,6 +6,8 @@
 
 ### BUG-179：表單主檔停用後可繞過起單頁直接送單
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。FmProcessRuntimeFormStatusTest 驗證停用表單不可起單。
+
 - 嚴重度：中。性質：表單生命週期與正式起單 API；未停用現有表單或執行送單重現。
 - 預期：表單主檔明確停用後，以該表單新建流程實例應由後端拒絕；起單頁與直接送單 API 應採用一致的表單狀態規則。既有待辦仍需依固定版本顯示表單，可另行處理。
 - 實際：`FmFormDefLogicServiceImpl.deactivate()` 只把主檔設為 `INACTIVE`，不更動已發布表單版本。`FmProcessRuntimeLogicServiceImpl.startForms()` 透過 `activeFormDef()` 要求主檔 `STATUS='PUBLISHED'`，所以起單頁無法載入；但 `submitAs()` 只以 `publishedFormVersion()` 檢查表單版本為 `PUBLISHED` 並核對流程綁定，沒有讀取表單主檔狀態。已知流程與表單識別的呼叫者仍可能直接送出。BUG-108 是建立新草稿時主檔變為 `DRAFT` 造成 UI 中斷；本項是明確停用後後端未阻擋新送單。
@@ -13,12 +15,16 @@
 
 ### BUG-176：Data Action Binding 編輯器將巢狀表單欄位當成最外層 key
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。編輯器保留 Container 父路徑並略過無列定位的 Grid，後端巢狀與 Grid 驗證測試通過。
+
 - 嚴重度：中。性質：Vue 表單設計與 Data Action Mapping 路徑；靜態推論，未以瀏覽器巢狀表單重現。
 - 預期：Container、DataGrid／EditGrid 中的欄位應以完整表單資料路徑呈現，Request Mapping 從實際巢狀位置取值，Response Mapping 寫回相同位置；無法支援的 Grid 列索引應在設計時明確拒絕。
 - 實際：`FormDataActionBindingEditor.vue` 的 `formFields` 遞迴蒐集子元件時只加入 `component.key`，不帶父 Container 路徑或 Grid 列索引；選擇 Action 時 `loadMetadata(true)` 預設把 Request 欄位映射到 `submission.<field>`。後端 `FmFormDesignValidator` 的 `keys` 集合同樣只存子欄位 key，`validateRequestMapping()` 只檢查根 key，`validateMappingTargets()` 也接受單一子 key。Runtime 的 `buildDataActionRequest()` 依所存路徑讀值，`applyResponse()`／`setFormDataPath()` 依目標路徑寫值；例如 `details.amount` 欄位被編輯器存為 `submission.amount`／`amount`，會讀不到 `details.amount`，並把回應寫成最外層 `amount`。正式送單的 `FmFormSubmissionValidator.validateScope()` 會拒絕這個未宣告的頂層 key。此問題與 BUG-120 的附件路徑不同，發生於 Data Action Binding。
 - 證據：`frontend-v-nx/pages/fm_prog005d0001/components/FormDataActionBindingEditor.vue` 的 `formFields`、`loadMetadata()`；`frontend-v-nx/composables/useFormDataAction.ts` 的 `buildDataActionRequest()`、`applyResponse()`、`setFormDataPath()`；`FmFormDesignValidator.validateComponents()`／`validateRequestMapping()`／`validateMappingTargets()`；`FmFormSubmissionValidator.validateScope()`。尚未建立此種 Binding 及執行請求。
 
 ### BUG-177：後端送出驗證未核對 Form.io 固定選項值域
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。固定選項值域、複選逐值驗證、數字與布林正規化測試通過。
 
 - 嚴重度：中。性質：表單送出資料完整性；靜態推論，未以固定選項欄位送出非法值重現。
 - 預期：已發布 Form.io Schema 中 `select`、`radio`、`selectboxes` 等固定選項欄位，後端應檢查提交值屬於 Schema 定義的允許值；README 第 616 行要求後端在送單時依 Schema 重新驗證。
@@ -29,12 +35,18 @@
 
 ### BUG-156：Form.io 自訂欄位驗證可發布，但起單與待辦的後端不執行
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。不支援的自訂驗證發布拒絕測試與舊版驗證規則測試通過。
+
 - 嚴重度：高。性質：表單發布契約／Java 後端驗證；程式碼推論，未建立帶自訂驗證的表單送單重現。
 - 預期：README 指出送單時後端依同一份已發布 Schema 再驗證；若 Form.io 設計器允許 `validate.custom` 或 `validate.json` 規則，後端應等效驗證，或在發布時拒絕無法驗證的規則。
 - 實際：前端直接啟用 `@formio/js` 的標準 Builder；專案安裝的元件設定頁提供 `validate.custom` JavaScript 及 `validate.json` JSONLogic。`FmFormDesignValidator.rejectExecutableConfiguration()` 只拒絕 `customDefaultValue`、`calculateValue`、`calculateServer`、`customConditional` 和非空 `logic`，沒有檢查這兩種 `validate` 設定；`publish()` 因此可保存並發布。起單及待辦表單更新共用的 `FmFormSubmissionValidator` 僅檢查內建的必填、型別、長度、範圍、pattern 等規則，未執行 `validate.custom` 或 `validate.json`。直接呼叫起單／待辦 API 時，符合內建規則但違反自訂規則的資料可能通過後端驗證；在正常瀏覽器中則可能被 Form.io 擋住，造成兩端結果不一致。
 - 證據：`README.md` 表單設計與後端再驗證說明；`frontend-v-nx/pages/fm_prog005d0001/components/FormDesigner.vue` 的 `Formio.builder()`；本地安裝的 `@formio/js/lib/mjs/components/_classes/component/editForm/Component.edit.validation.js` 定義兩類驗證欄位；`FmFormDefLogicServiceImpl.validateContent()`／`publish()`、`FmFormDesignValidator.rejectExecutableConfiguration()`、`FmFormSubmissionValidator.validateValue()`／`validateScalar()`，以及 `FmProcessRuntimeLogicServiceImpl.submitAs()`、`FmTaskRuntimeLogicServiceImpl.updateTaskForm()` 對共用驗證器的呼叫。MariaDB 唯讀查詢確認 `FM_GOODS_ACCEPTANCE` 的 PUBLISHED v1 在 `deliveryDate` 欄位已有非空 `validate.custom`，要求到貨日期不得晚於驗收日期；後端驗證器沒有此跨欄位檢查。其餘版本可能有空字串的 `custom`／`json` 設定；未送出違規日期請求重現後端結果。
 
 ### BUG-108：建立表單新草稿使仍綁定舊發布版本的流程無法載入起單表單
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。草稿存在時已發布版本仍可起單，表單狀態測試通過。
+
+**外部 API 已補修（2026-12-18）**。表單主檔建立新版草稿後，原發布範本仍能由白名單內綁定流程查詢。詳見第 24 單元。
 
 - 嚴重度：高。性質：表單版本與正式起單可用性；未建立新草稿重現。
 - 預期：表單建立下一版草稿後，既有 Published Form Version 應繼續供已發布流程起單，直到新版本發布或表單明確停用。流程綁定固定的表單版本，不應因編輯下一版草稿而中斷。
@@ -43,12 +55,20 @@
 
 ### BUG-109：表單新版發布後舊版退役，使尚未更新的已發布流程無法起單
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。retiredFormVersionRemainsAvailableToBoundPublishedProcess 通過。
+
+**外部入口已修正（2026-12-18）**。修改前測試確認已發布流程綁定的退役表單遭外部設計清單排除，指定該版送單也收到 Published form version not found。現僅在指定版本且授權流程仍有相符綁定時允許取用舊版；拋單另核對起單用途。未指定版號時只查 PUBLISHED。詳見第 24 單元。
+
 - 嚴重度：高。性質：表單／流程發布順序與正式起單可用性；未發布新版本重現。
 - 預期：依 README「Form 先、BPMN 後」的發布順序，表單新版發布與流程新版發布之間，仍在使用的已發布流程應可繼續以其固定綁定的舊表單版本起單；或發布流程與表單須以可控方式一起切換，避免服務中斷。
 - 實際：`FmFormDefLogicServiceImpl.publish()` 發布新表單版時，先將上一個 `PUBLISHED` 版本設為 `RETIRED`。尚未建立或發布新流程版時，舊已發布流程的 `fm_task_form_rule` 仍指向該舊表單版本。`FmProcessRuntimeLogicServiceImpl.startForms()`／`publishedFormVersion()` 僅接受 `VERSION_STATUS='PUBLISHED'`，因此申請中心略過該流程，起單頁載入也失敗；`submitAs()` 同樣拒絕舊版。此項不同於 BUG-108 的表單主檔在新草稿期間變為 `DRAFT`，是新版表單已發布後的固定綁定失效。
 - 證據：`FmFormDefLogicServiceImpl.publish()`、`FmProcessRuntimeLogicServiceImpl.startForms()`／`publishedFormVersion()`／`submitAs()`、`FmTaskFormRuleMapper.xml` 的版本綁定，以及 README 的 Form→BPMN 發布順序。MariaDB 唯讀查詢顯示目前已發布流程的 42 筆 Task Form Rule 均綁定 PUBLISHED 表單版本，沒有現成 RETIRED 綁定；未透過異動或 HTTP 重現。
 
 ### BUG-110：表單草稿儲存與發布缺少併發狀態轉換保護
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。草稿內容過期、鎖後狀態改變與 Mapper 行鎖測試通過。未實測雙瀏覽器。
+
+**已補修（2026-12-18）**。舊路徑僅鎖定並核對 DRAFT，若另一位編輯者已儲存新內容，狀態仍相同。現在儲存與發布均在鎖內核對 expectedContentSha256，發布使用剛儲存回傳的雜湊。FmFormDraftLockTest 已驗證缺值、舊雜湊及已發布狀態均拒絕。
 
 - 嚴重度：高。性質：Java／MariaDB 草稿儲存與發布併發；目前沒有 Draft，未並行重現。
 - 預期：同一表單版本從 `DRAFT` 轉 `PUBLISHED` 只能成功一次；並行的草稿儲存應在發布後拒絕，發布也應使用最後成功儲存的內容，不得回退狀態或覆寫發布稽核欄位。
@@ -57,12 +77,16 @@
 
 ### BUG-111：表單主檔儲存成功後先重載畫面，草稿儲存失敗會丟失編輯內容
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。設計器失敗分支明示主檔已保存並保留編輯內容，未實測瀏覽器。
+
 - 嚴重度：中。性質：Vue／Java 分步儲存與編輯狀態；未以故意失敗請求重現。
 - 預期：一次「儲存表單」若草稿 Schema、UI Schema 或 Script 儲存失敗，應保留使用者未成功保存的編輯內容，並清楚指出主檔與草稿各自的保存結果。
 - 實際：`FormDesigner.vue.save()` 先將草稿內容複製到局部變數，呼叫 `/update` 保存主檔並透過 `showResponse()` 顯示成功，隨即 `apply(response.data.value)` 以伺服器舊草稿重新設定 `form` 與 `selectedVersion`、重繪設計器；之後才呼叫獨立的 `/version/save-draft`。若後者驗證或請求失敗，主檔已保存，畫面又已重載舊草稿，使用者原先未保存的圖形／Script 編輯可能消失。與 BUG-093 的流程設計器分步保存相似，但此處額外先重載畫面，形成直接編輯內容流失風險。
 - 證據：`frontend-v-nx/pages/fm_prog005d0001/components/FormDesigner.vue` 的 `save()`／`apply()`／`selectVersion()`／`renderDesigner()`，`FmFormDefLogicServiceImpl.update()`／`saveDraft()` 各自交易。現有資料沒有 Draft，未製造草稿失敗情境。
 
 ### BUG-112：表單試跑驗證未在 beforeSubmit 後重新檢查欄位
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。validatePreview 在 beforeSubmit 後再次執行 checkValidity，靜態確認。
 
 - 嚴重度：中。性質：Vue 表單預覽與正式起單驗證不一致；未以實際表單操作重現。
 - 預期：設計器「試跑驗證」應依正式起單的檢核順序執行；若 `beforeSubmit` 改變表單資料，應再次檢查必填與其他 Form.io 驗證規則，才顯示通過。
@@ -71,6 +95,8 @@
 
 ### BUG-113：Task Action Hook 發布時未驗證請求值的來源路徑
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。taskActionHookRejectsUnknownRequestSource 通過。
+
 - 嚴重度：中。性質：表單發布驗證與任務 Hook 執行；未新增資料重現。
 - 預期：發布表單時，Task Action Hook 的 `requestMapping` 應確認來源採用可解析的 `form.`、`json:form.` 或 `context.` 路徑，且必要路徑確實存在，避免任務執行時將錯誤資料送往 Data Action。
 - 實際：`validateTaskActionHooks()` 只要求 `requestMapping` 是物件，`validateDataActionMetadata()` 只比較 mapping 的請求欄位名稱與 Action metadata，未檢查各欄位的來源值。`FmTaskActionHookExecutor.mappedRequest()` 對不符合三種前綴的來源直接設為 `null`，對不存在的路徑也由 `path()` 取得空值。像 `from.purchaseOrderNo` 這類拼錯前綴的設定可通過發布，執行時卻傳入 `null`，造成 Hook 檢核或後續流程依賴錯誤資料。
@@ -78,12 +104,16 @@
 
 ### BUG-114：Custom JavaScript 處理欄位異動時會丟掉中間事件
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。pendingChanges 以 push 和 shift 依序處理事件，靜態確認。
+
 - 嚴重度：中。性質：Vue Custom JavaScript 事件處理；未以瀏覽器快速操作重現。
 - 預期：`onFieldChange(ctx)` 應收到可編輯表單每次需要處理的欄位異動，尤其 Script 依 `ctx.changed` 查詢資料或更新其他欄位時，不應靜默遺失中間欄位事件。
 - 實際：`useFormCustomJavascript.attach()` 的 `changeHandler()` 在前一個 `onFieldChange` 尚未完成時，把新事件放進單一 `pendingChange`；後續事件直接覆寫它。前一事件結束後只處理最後一次。因此若 Script 執行非同步 Data Action 期間連續修改 A、B 欄位，A 的 `ctx.changed` 事件可能被 B 覆蓋，對應欄位處理不執行。最後的 submission data 仍會更新，但依事件執行的副作用可能缺失。
 - 證據：`frontend-v-nx/composables/useFormCustomJavascript.ts` 的 `processChange()`／`changeHandler()`；`FormCustomJavascriptEditor.vue` 將 `ctx.changed` 說明為當次異動。這是事件佇列的靜態推論，尚未做瀏覽器快速輸入驗證。
 
 ### BUG-115：送單時未核對附件欄位 ID 與暫存檔，會正式綁定未提交的檔案
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。送單附件 ID 與欄位、Session 檔案一致性測試通過。
 
 - 嚴重度：中。性質：Java 附件與表單資料一致性；目前未建立附件及表單資料重現。
 - 預期：送單時應逐一核對 submission 中的附件 ID、欄位 key 與本次 Upload Session 的暫存檔；只綁定實際提交的附件，拒絕不存在、已刪除或屬於其他欄位的 ID。
@@ -93,12 +123,16 @@
 
 ### BUG-116：附件上傳資料庫寫入失敗後可能留下無紀錄的暫存實體檔
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。上傳交易回滾移除檔案且提交保留檔案的測試通過。
+
 - 嚴重度：中。性質：Java 檔案與資料庫一致性；未故意觸發資料庫例外重現。
 - 預期：暫存檔寫入成功後，若中繼資料新增失敗或交易提交失敗，應移除該檔或由排程可靠回收。
 - 實際：`FmAttachmentUploadLogicServiceImpl.upload()` 先呼叫 `storageService.storeTemporary()` 寫入實體檔，再執行 `fileService.insert()`；後段只捕捉 `ServiceException` 並刪檔。若 MyBatis／資料庫拋出執行期例外，或方法返回後交易提交失敗，檔案會留在 temporary 目錄而沒有 `fm_attachment_upload_file` 紀錄。`FmAttachmentTemporaryCleanupJob` 只按資料庫 TEMPORARY 明細刪檔，無法找到這種檔案；正式附件孤兒清理也只掃 attachments 目錄。
 - 證據：`backend/app/src/main/java/org/qifu/fm/logic/impl/FmAttachmentUploadLogicServiceImpl.java` 的 `upload()`；`FmAttachmentStorageService.storeTemporary()`；`FmAttachmentTemporaryCleanupJob.cleanupSession()`；`FmAttachmentOrphanCleanupJob.quarantineOrphans()`。屬失敗路徑的靜態推論，未修改資料或磁碟檔案重現。
 
 ### BUG-117：刪除暫存附件時先刪實體檔，交易回滾可留下失效的 TEMPORARY 紀錄
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。temporaryFileDeletionRunsOnlyAfterCommit 通過。
 
 - 嚴重度：中。性質：Java 檔案與資料庫一致性；未故意觸發資料庫例外重現。
 - 預期：刪除暫存附件時，實體檔與資料庫狀態應一致；若資料庫更新失敗或提交回滾，應恢復檔案或讓紀錄不可再送單。
@@ -108,6 +142,8 @@
 
 ### BUG-118：上傳與送單同時進行時，BOUND Session 可殘留永不清理的暫存檔
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。上傳寫檔及綁定讀檔前鎖定 OPEN Session 的測試通過。
+
 - 嚴重度：中。性質：Java 並發與附件生命週期；未執行並發重現。
 - 預期：送單正式綁定與同 Session 上傳須互斥或以原子狀態轉換封存 Session；BOUND Session 不應再新增 TEMPORARY 明細與實體檔。
 - 實際：`upload()` 先由 `requireSession()` 讀取 OPEN 狀態，之後寫實體檔及 TEMPORARY 明細；`bind()` 也先讀 OPEN 狀態，再查詢當時 TEMPORARY 明細，最後更新 Session 為 BOUND。兩條路徑都未鎖定 Session 或在新增明細時再次條件檢查 OPEN。若上傳在送單查詢明細後提交，新檔不會被正式綁定，而 Session 已成 BOUND。`FmAttachmentTemporaryCleanupJob` 只掃描到期且 OPEN 的 Session，這筆暫存檔將不再由既有排程清理。即使上傳畫面成功顯示，新檔也可能不在正式附件清單。
@@ -115,6 +151,8 @@
 
 
 ### BUG-119：跨 UTC 月界送單時，正式附件搬檔月份與下載月份可能不同
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。正式附件依持久化建立月份定位，跨 UTC 月界測試通過。
 
 - 嚴重度：低。性質：Java 正式附件路徑；需在 UTC 月界附近送單才可能重現。
 - 預期：正式附件搬入的目錄與後續下載推算的目錄應使用同一個時間基準，確保附件可讀取。
@@ -124,6 +162,8 @@
 
 ### BUG-120：Container／Grid 內附件 ID 寫在最外層，正式送單遭 Schema 驗證拒絕
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。useRuntimeAttachments 依 field.path 逐層讀寫附件 ID。未在瀏覽器操作多列 Grid。
+
 - 嚴重度：中。性質：Vue 表單資料路徑；未以瀏覽器巢狀附件表單重現。
 - 預期：附件元件位於 Container、DataGrid 或 EditGrid 時，前端應將附件 ID 放入該元件實際所在的巢狀資料路徑，再送給後端驗證與儲存。
 - 實際：`useRuntimeAttachments.collectFileFields()` 會遞迴找到巢狀 File 元件，但 `uploadAttachment()` 和 `deleteAttachment()` 都固定寫入 `formInstance.submission.data[field.key]`。對 Container 內的 File，例如 `details.receipts`，送出的資料會多出最外層 `receipts`，而 `details.receipts` 缺失。`useRuntimeSubmit()` 直接送出該 submission；`FmFormSubmissionValidator.validateScope()` 禁止未宣告的最外層 key，並在 Container／Grid 內另行驗證子欄位，所以正常 UI 上傳成功後仍可能無法送單。Grid 每列還需要列索引，現有附件狀態只以 field key 儲存，無法區分不同列。
@@ -131,6 +171,8 @@
 
 
 ### BUG-121：申請人可在執行中流程刪除已鎖定或隱藏欄位的正式附件
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。正式附件刪除要求可寫欄位及隱藏政策測試通過。
 
 - 嚴重度：中。性質：Java 附件欄位修改權限；正式附件現況與關卡權限組合尚未建立重現。
 - 預期：正式附件刪除應依目前 Task Form Rule／欄位權限判斷 `FIELD_KEY` 是否可修改；流程執行中不等於所有欄位仍可編輯。
@@ -140,6 +182,8 @@
 
 ### BUG-122：送單驗證後 Session 到期，清理排程可先刪暫存檔使送單失敗
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。到期清理與送單綁定均有鎖定測試通過，未實測並行交易。
+
 - 嚴重度：中。性質：Java 送單與清理排程並發；未在到期瞬間執行競態重現。
 - 預期：送單開始正式綁定並通過 Session 有效期檢查後，清理排程應避免刪除這次送單即將搬移的檔案；兩條路徑應以鎖或原子狀態轉換互斥。
 - 實際：`FmAttachmentBindingService.bind()` 用一般 `SELECT COUNT(*)` 檢查 OPEN 且未到期，之後查 TEMPORARY 明細再逐檔 `promote()`，期間沒有鎖住 Session。若 Session 在檢查後到期，`FmAttachmentTemporaryCleanupJob.cleanupExpiredSessions()` 可讀到仍 OPEN 的 Session，執行 `deleteTemporary()`。清理先刪實體檔、後更新資料庫；送單即使已讀到暫存明細，搬檔時也可能因來源檔案消失而失敗。送單交易回滾無法還原由清理排程刪除的檔案，使用者須重新上傳。
@@ -147,6 +191,8 @@
 
 
 ### BUG-123：申請詳情刪除正式附件後，表單內仍顯示舊附件連結
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。申請詳情刪除成功後移除清單項目並重新 renderData，未實測畫面。
 
 - 嚴重度：低。性質：Vue 唯讀表單呈現；未在瀏覽器實際刪除附件重現。
 - 預期：正式附件刪除成功後，申請詳情的附件清單與表單欄位應同步移除該附件，避免顯示無法下載的舊連結。
@@ -156,6 +202,8 @@
 
 ### BUG-124：附件 File Types 全部無效時，上傳限制回退成所有允許副檔名
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。無效 File Types 不擴大允許範圍的測試通過。
+
 - 嚴重度：中。性質：表單發布驗證與上傳規則；未建立錯誤配置的表單重現。
 - 預期：設計者明確設定附件 `fileTypes` 時，發布應拒絕不在後端白名單內的值；上傳端不得把無效限制解讀成允許全部類型。
 - 實際：`FormDesigner.normalizeAttachmentComponents()` 只在 `fileTypes` 空陣列時填入預設值，對非空但無效的自訂值會保留。`FmFormDesignValidator.validateComponents()` 遞迴檢查 key 等設定，沒有驗證 File Types；發布可保存例如僅有 `.exe` 或拼錯的 `.pdff`。`FmAttachmentUploadLogicServiceImpl.configuredExtensions()` 忽略不在白名單內的 token，若結果為空，直接回傳完整 `ALLOWED_EXTENSIONS`。因此這類表單在後端反而可上傳 PDF、圖片、Office、壓縮檔等所有系統支援類型；前端 `acceptedFileTypes()` 也同樣回退成全部類型。
@@ -163,6 +211,8 @@
 
 
 ### BUG-125：表單可發布超過全域上傳上限的單檔大小，畫面允許但儲存失敗
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。超過儲存限制的附件大小遭發布驗證拒絕，測試通過。
 
 - 嚴重度：中。性質：表單發布與附件上傳大小契約；未建立超過 8 MB 的實際附件重現。
 - 預期：表單設定的單檔大小不得超過系統可儲存的上限；若超過，發布時應拒絕或在畫面明確顯示實際較小的上限。
@@ -172,6 +222,8 @@
 
 ### BUG-126：單檔附件欄位可設定並送出多個附件
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。單檔欄位的發布與提交多檔拒絕測試通過。
+
 - 嚴重度：低。性質：Form.io Schema 與附件件數契約；未建立 `multiple=false` 且 `maxNumberOfFiles>1` 的表單重現。
 - 預期：`multiple=false` 的 File 欄位至多一個有效附件；若設計者將件數設為大於 1，發布應拒絕或將限制收斂為 1。
 - 實際：`FormDesigner.normalizeAttachmentComponents()` 保留既有的 `maxNumberOfFiles`，即使 `multiple=false` 也不調整。前端 `useRuntimeAttachments.uploadAttachment()` 按 `maxNumberOfFiles` 計數，使用者可逐次上傳多檔；後端 `FmAttachmentUploadLogicServiceImpl.attachmentRule()` 也按此值允許 1～20 件，沒有與 `multiple` 核對。`FmFormSubmissionValidator.validateValue()` 在 `multiple=false` 時把整個附件 ID 陣列交給 `validateScalar()`，而 `file` 類型沒有型別限制，因此多個 ID 可通過正式送單驗證。
@@ -180,12 +232,16 @@
 
 ### BUG-127：同一附件欄位並發上傳可超過件數與總容量上限
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。原描述已由 Session 鎖修正。上傳前鎖定測試通過，未做並行容量壓測。
+
 - 嚴重度：中。性質：Java 並發限制；未發出同 Session 同欄位的並發請求重現。
 - 預期：表單 File 欄位的 `maxNumberOfFiles` 與 `flowmintMaxTotalSize` 應對同一 Upload Session 嚴格生效，並發上傳也不得超過設定。
 - 實際：`FmAttachmentUploadLogicServiceImpl.upload()` 先以 `validateFileCount()` 查 TEMPORARY 筆數，再以 `validateTotalSize()` 加總大小，接著寫實體檔及新增明細。查詢未鎖 Session 或檔案明細，也沒有原子保留件數／容量。兩個請求若同時看到相同的舊計數，都可通過並各自新增檔案；例如上限 1 件且原本 0 件時可得到 2 件，或兩檔相加超過總容量。`FmAttachmentBindingService.bind()` 只驗證 `SCAN_STATUS`，未重新計算欄位件數與總容量，超限附件仍可能正式綁定。
 - 證據：`backend/app/src/main/java/org/qifu/fm/logic/impl/FmAttachmentUploadLogicServiceImpl.java` 的 `upload()`、`validateFileCount()`、`validateTotalSize()`；`backend/app/src/main/java/org/qifu/fm/domain/attachment/FmAttachmentBindingService.java` 的 `bind()`。規格第 22 章已指出全域頻率限額非原子；本項是另外的每欄位件數與容量限制。屬並發路徑靜態推論，未實際重現。
 
 ### BUG-128：暫存檔正式綁定時未重新核對實體 SHA-256 與中繼資料
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。暫存檔上傳後遭修改的拒絕測試通過。
 
 - 嚴重度：低。性質：Java 檔案完整性；未修改暫存檔實體內容重現。
 - 預期：送單前應核對實體檔案仍存在，並重新計算 SHA-256 與上傳時保存的中繼資料一致，再搬入正式區；這是附件規格第 7 節的明確要求。
@@ -195,6 +251,8 @@
 
 ### BUG-129：附件上傳或建立 Session 期間切換表單，舊回應可能覆蓋新表單狀態
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。建立 Session 及上傳回應核對 attachmentGeneration 與表單，靜態確認。
+
 - 嚴重度：中。性質：Vue 非同步上傳與表單切換；未用瀏覽器慢速網路重現。
 - 預期：切換已選表單時，仍在進行的舊表單上傳應取消或忽略其結果；舊 Upload Session 的附件不可寫入新表單的附件清單及 submission。
 - 實際：起單頁以 `watch(selectedForm, renderForm)` 切換表單；`renderForm()` 先呼叫 `destroyForm()`，其 `resetAttachments()` 清空附件清單與 Session，再建立新表單／Session。`useRuntimeAttachments.uploadAttachment()` 在送出請求後沒有保存並核對表單版本、Session 或 render generation；回應成功時直接把附件推入目前的 `attachmentFiles.value[field.key]`，並寫入目前 `getFormInstance().submission.data[field.key]`。若新舊表單有同名 File key，舊 Session 的附件 ID 會出現在新表單，但正式送單傳的是新 Session ID；若新表單沒有該 key，push 會遇到未定義陣列並使已成功上傳的暫存檔留在舊 Session。建立 Upload Session 本身也有同類競態：`createUploadBatch()` 發出請求後未核對選擇版本或 render generation，舊表單的 Session 回應可在新表單建立後覆寫共用的 `uploadSessionId`；`renderForm()` 在等待建批次後也沒有立即重查 generation。
@@ -202,6 +260,8 @@
 
 
 ### BUG-130：Upload Session 到期後未再上傳，直接送單會使用舊 Session 而失敗
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。useRuntimeSubmit 在送單前解析到期時間，並處理重建 Session，靜態確認。
 
 - 嚴重度：中。性質：Vue 附件 Session 生命週期；未將頁面保持超過 24 小時實際重現。
 - 預期：送單前應確認 Upload Session 仍有效；若已到期，應先建立新 Session 並要求重傳已失效附件，或在沒有附件時不傳舊 Session ID。
@@ -211,6 +271,8 @@
 
 ### BUG-131：附件上傳遇網路例外時沒有顯示失敗原因
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。上傳例外有連線失敗提示，未實測斷線。
+
 - 嚴重度：低。性質：Vue 上傳錯誤處理；未中斷實際網路請求重現。
 - 預期：上傳因網路中斷、HTTP 非成功狀態或重新認證失敗而拋出例外時，畫面應清楚提示失敗並保留可重試狀態。
 - 實際：`useApi()` 在 `$fetch` 失敗後會重新拋出例外；`useRuntimeAttachments.uploadAttachment()` 對上傳請求只有 `try/finally`，沒有 `catch`，`showError()` 只處理 API 正常回傳但業務 `success` 為否的情況。網路例外因此沿著 Vue 事件處理器向外拋出，`finally` 雖會清除 `uploadingField` 與檔案輸入，但此頁不會顯示附件上傳失敗的 toast；無 HTTP 狀態的連線錯誤也不會觸發 `useApi()` 的 HTTP alert。
@@ -219,6 +281,8 @@
 
 ### BUG-132：建立 Upload Session 拋錯後，已顯示表單但未掛載 Script 與 Data Action
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。建立 Session 失敗進入表單載入錯誤處理，未實測網路例外。
+
 - 嚴重度：中。性質：Vue 表單初始化順序與網路錯誤；未故意中斷 Session API 重現。
 - 預期：附件 Session 建立失敗時，表單應明確進入不可送單或可重試狀態；Custom JavaScript 與 Data Action 的掛載不應因附件 API 例外而悄悄缺席。
 - 實際：`useRuntimeForm.renderForm()` 先建立 Form.io 表單與 submission，再對含 File 欄位的表單 `await createUploadBatch(false)`，此後才呼叫 `attachCustomJavascript()` 與 `attachDataActionBridge()`。`createUploadBatch()` 對業務失敗只回傳 false，但底層 `useApi()` 遇網路錯誤會 throw，這裡沒有 catch。例外會讓 `renderForm()` 中斷，頁面仍保留已建立的表單；附件輸入因無 Session 被停用，但 `StartActionBar` 仍可送單，`useRuntimeSubmit()` 取得的 Script Runner 為 null，故 `beforeSubmit` 不會執行，Data Action 也未掛載。
@@ -226,6 +290,8 @@
 
 
 ### BUG-015：正式附件讀取只驗證帳號身分，未重新驗證 Tenant membership
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。revokedTenantMembershipBlocksAllFormalAttachmentOperations 通過。
 
 - 嚴重度：高。性質：Java 附件存取權限；目前正式附件 0 筆，無資料可做讀取重現。
 - 預期：帳號的 Tenant membership 停用或到期後，應無法再透過該 Tenant 的附件 API 讀取正式附件；`README.md` 明定 Tenant membership 失效後 Runtime 不再開放。

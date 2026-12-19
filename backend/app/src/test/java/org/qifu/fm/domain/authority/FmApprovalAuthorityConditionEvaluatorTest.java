@@ -4,9 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.Collections;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.qifu.base.exception.ServiceException;
 
 import tools.jackson.databind.ObjectMapper;
@@ -15,6 +18,40 @@ class FmApprovalAuthorityConditionEvaluatorTest {
 
     private final FmApprovalAuthorityConditionEvaluator evaluator =
             new FmApprovalAuthorityConditionEvaluator(new ObjectMapper());
+
+    @ParameterizedTest
+    @ValueSource(strings = {"EQ", "NE", "GT", "GTE", "LT", "LTE", "IN", "NOT_IN"})
+    void missingAmountsNeverMatch(String operator) throws Exception {
+        String expected = operator.endsWith("IN") ? "[100]" : "100";
+        String config = """
+                {"match":"ALL","conditions":[
+                  {"field":"form.amount","operator":"%s","value":%s}
+                ]}
+                """.formatted(operator, expected);
+        assertFalse(evaluator.matches(config, Map.of()));
+        assertFalse(evaluator.matches(config, Map.of("form", Collections.singletonMap("amount", null))));
+    }
+
+    @Test
+    void explicitNullCannotMatchNullLiteral() throws Exception {
+        String config = """
+                {"match":"ALL","conditions":[
+                  {"field":"form.amount","operator":"EQ","value":null}
+                ]}
+                """;
+        assertFalse(evaluator.matches(config, Map.of("form", Collections.singletonMap("amount", null))));
+    }
+
+    @Test
+    void missingAmountDoesNotBlockAnotherAnyCondition() throws Exception {
+        String config = """
+                {"match":"ANY","conditions":[
+                  {"field":"form.amount","operator":"GT","value":100},
+                  {"field":"form.category","operator":"EQ","value":"IT"}
+                ]}
+                """;
+        assertTrue(evaluator.matches(config, Map.of("form", Map.of("category", "IT"))));
+    }
 
     @Test
     void matchesAllNumericAndCategoryConditions() throws Exception {

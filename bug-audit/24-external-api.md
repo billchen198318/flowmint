@@ -1,8 +1,18 @@
 ## 24 外部系統 API Client 與流程拋單（`FM_PROG010D0002`、`FM_PROG010D0003`）— 靜態／唯讀盤查完成
 
+**2026-12-18 外部拋單複核**
+
+- **BUG-109 外部入口已修正**。設計查詢及拋單共用 FmExternalFormVersions。已發布流程固定綁定的 RETIRED 表單可在清單顯示、指定版本讀取與依起單用途提交。DRAFT、未綁定版本及僅供待辦的表單均不得起單。未指定版號仍只查目前發布版。
+- **申請人預設值已修正**。依第 32 章，省略 applicantAccount 應使用 initiatorAccount。修改前測試收到 Required submit fields are missing。現請求物件於建立時統一補值，冪等資料、任職查詢、請求紀錄與 Runtime 使用同一帳號。明確傳入空白字串仍拒絕，指定不同申請人仍走代起單授權。
+- FmExternalDesignQueryServiceTest、FmExternalSubmitTransactionTest 等 32 組共 154 項通過。以模擬服務驗證，未實際連線發布表單或呼叫外部 HTTP 端點。
+
+**外部設計查詢已補修（2026-12-18，BUG-100、108、143）**。修改前 3 個測試分別重現流程及表單開新草稿後查不到舊發布版、待辦專用表單誤標 START。現以發布版本查詢，主檔限 PUBLISHED 或 DRAFT，仍核對流程白名單及表單綁定。起單用途沿用 FmStartFormSelection。FmExternalDesignQueryServiceTest 共 6 項通過。
+
 2026-10-05 收尾：已對照第 32 章、Client 管理 Controller 的 CRUD／停用／Key 發行輪替撤銷、外部設計／組織／請求 Controller、Authenticator、流程拋單與兩個管理 Vue，以及 Policy／Key／Mapper 測試。七項既有觀察涵蓋停用 Tenant、冪等紀錄、白名單、拒絕稽核、分頁及 IP Allowlist。先前唯讀資料沒有 Client／Key／Request；未發送外部 API 請求或重現跨 Tenant、網路及故障注入情境。
 
 ### BUG-174：API Client IP Allowlist 未驗證 CIDR，且執行時接受主機名稱解析
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。管理端拒絕主機名，執行端 IPv4、IPv6、CIDR 與無效規則測試通過。
 
 - 嚴重度：中。性質：外部 API Client 設定與來源 IP 授權；程式碼推論，尚未建立 Client 或送出認證請求。
 - 預期：`backend/doc/32-外部系統API管理與流程拋單規劃.md` 第 3.1 節規定 `IP_ALLOWLIST` 為 IPv4／IPv6 CIDR，應在管理端驗證、正規化後保存；無效規則應在儲存時回報。
@@ -14,6 +24,8 @@
 - `FmIpAllowlistMatcherTest` 驗證位址、CIDR、主機名稱與無效前綴；`FmExternalApiManagementIpPolicyTest` 驗證主機名稱在儲存前被拒，目標測試通過。尚未建立 Client 或送出外部認證請求。
 
 ### BUG-175：外部 Form Template 的 submissionContract 缺少巢狀路徑與值域結構
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。外部表單契約的巢狀物件、陣列及固定選項測試通過。沿用原條目對系統欄位的更正。
 
 - 嚴重度：中。性質：外部設計查詢 API 契約；靜態核對，尚未用外部 Client 呼叫驗證。
 - 預期：`backend/doc/32-外部系統API管理與流程拋單規劃.md` 第 7.2 節要求 `submissionContract` 列出可提交 field key、型別、required、enum、array／object 結構及系統欄位，供外部系統產生合法 JSON。
@@ -28,6 +40,8 @@
 
 ### BUG-022：停用 Tenant 不會使其外部 API Key 失效
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。停用租戶即使持有有效 Key 與 Client 亦遭拒絕，測試通過。
+
 - 嚴重度：高。性質：Java 外部 API 授權；目前沒有 API Client、Key 或停用 Tenant 可實際重現。
 - 預期：Tenant 停用後，其外部系統 API 不應再取得資料或起單；Tenant 是所有 FlowMint 業務資料的最高隔離邊界。
 - 實際：`FmExternalApiAuthenticator.authenticate()` 驗證 Key 狀態、有效期間、密碼雜湊、Client 狀態與來源 IP，卻沒有查 `fm_tenant.STATUS`。`loadClient()` 同樣只查 Client 為 `ACTIVE`。因此停用 Tenant 時，既有 Client／Key 仍可完成認證，並繼續呼叫只依 Principal Tenant ID 查詢的外部資料 API。起單路徑是否成功還取決於後續 Runtime 條件，見 BUG-018。
@@ -38,6 +52,10 @@
 - `FmExternalApiTenantStatusTest` 驗證有效 Key／Client 在停用 Tenant 下被拒、啟用 Tenant 下可通過，目標測試通過。未建立實際 API Client／Key 或送出外部 HTTP 請求。
 
 ### BUG-159：外部拋單已成功提交後，請求紀錄更新失敗會讓冪等重送永久不可回放
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。紀錄更新衝突時流程與預約一併回滾，成功提交與版本退役後回放測試通過。
+
+**外部重送已補修（2026-12-18，關聯 BUG-140）**。FmExternalSubmitTransactionTest 重現成功拋單後原版本退役，重送收到 Published process version not found。現在先檢查權限、請求時間及輸入，再按 Tenant、Client、冪等鍵查紀錄。相同內容回傳原成功結果，不再建立流程。內容不同維持衝突，新請求仍驗證發布版本與表單雜湊。已驗證失效時間及撤銷流程授權均無法讀取紀錄。
 
 - 嚴重度：高。性質：Java 外部 API 交易／冪等結果一致性；故障時序的靜態推論，未注入更新失敗重現。
 - 預期：外部拋單的流程提交與請求紀錄應有可恢復的一致結果；若流程已成功建立，使用同一冪等鍵與 payload 重送應能取得原結果，不能因紀錄更新失敗再建流程或永久只回衝突。
@@ -52,6 +70,8 @@
 
 ### BUG-160：API Client 流程白名單留空時會放行 Tenant 內所有流程
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。空流程白名單於儲存與執行時均遭拒絕，測試通過。
+
 - 嚴重度：高。性質：Java 外部 API 授權／Client 設定；靜態推論，沒有現成 Client／Key 實測。
 - 預期：`backend/doc/32-外部系統API管理與流程拋單規劃.md` 明定 `ALLOWED_PROCESS_IDS` 是可發起流程白名單，空值不自動代表全部；Client 沒有明確配置流程時，不應因具備 `runtime.request.submit` 或設計查詢 Scope 即存取所有流程。
 - 實際：Client 建立／編輯的 `validate()` 只要求 Scope，`apply()` 接受空的流程 ID 清單並存為 JSON `[]`；Vue 表單也沒有流程白名單必填檢查。認證器將 `[]` 轉成空集合後，`FmExternalApiPrincipal.allowsProcess()` 以 `allowedProcessIds.isEmpty() || allowedProcessIds.contains(processId)` 判斷，空集合直接允許任意流程。此判斷被外部拋單、流程表單查詢、表單範本綁定檢查及狀態查詢使用；具相應 Scope 的 Client 因而繞過預期的流程白名單範圍。
@@ -65,6 +85,8 @@
 
 ### BUG-161：外部 API 認證與來源 IP 拒絕未留下安全稽核紀錄
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。拒絕 Key 及匿名失敗的稽核測試通過，未實際發送外部請求。
+
 - 嚴重度：中。性質：Java 認證 Filter／MariaDB 稽核資料模型；靜態推論，尚未送出失敗認證請求。
 - 預期：外部 API 規格要求 Key 驗證失敗、IP 禁止、Scope 禁止、限流、撤銷及發單都留下安全稽核，以便追查未授權存取及撤銷後使用；不能只記錄已成功認證的請求。
 - 實際：`FmExternalApiAuthenticationFilter.doFilterInternal()` 在 `authenticator.authenticate()` 或 `keyService.markUsed()` 拋錯時，只回 `AUTHENTICATION_FAILED`、清除 Context／MDC 後直接 `return`，沒有呼叫 `record()`；因此無效、過期、撤銷的 Key 及 IP Allowlist 拒絕均不會寫入 `fm_api_access_log`。Scope 拒絕與配額拒絕路徑則有呼叫 `record()`。目前 `FmExternalApiAccessLedger.record()` 必須取得 Principal，資料表 `fm_api_access_log.TENANT_ID`、`CLIENT_ID`、`SOURCE_IP` 均為 NOT NULL，也沒有對無法識別 Client 的認證失敗建立替代稽核路徑。
@@ -77,6 +99,8 @@
 2026-10-04 配額路徑核對：`FmExternalApiQuotaGuard` 依 Tenant＋Client 查分鐘與當日 Log，Filter 在請求後另行寫 Log，並非原子保留；文件第 10 節已明確揭露此限制，不重複列 BUG。Filter 使用 Servlet `getRemoteAddr()` 作來源 IP，未採用可由呼叫端任意指定的 Forwarded Header；單純 Header 偽造不構成此處已確認缺陷。IP Allowlist 值的管理驗證及反向代理部署方式仍待完整核對。
 
 ### BUG-162：外部組織清單的極大頁碼溢位後回傳 500
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。veryLargePageStartsAfterAvailableRows 通過。
 
 - 嚴重度：低。性質：Java 外部查詢分頁參數；靜態推論，未送出極大頁碼 HTTP 請求。
 - 預期：`page` 為正整數且超出總頁數時，部門員工與 FLAT 組織樹清單應回空頁或受控參數錯誤；任何可解析的頁碼都不應因整數溢位變成伺服器內部錯誤。

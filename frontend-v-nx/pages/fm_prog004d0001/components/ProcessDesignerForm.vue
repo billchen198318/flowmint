@@ -85,6 +85,7 @@ const openSelectedHelp = () => {
               : "quick-start";
   designerHelp.value?.open(topic);
 };
+const publishError = ref("");
 const previewAccount = ref("");
 const previewFormData = ref("{}");
 const resolverPreview = ref<any[]>([]);
@@ -708,6 +709,7 @@ const ensureSequenceFlowLabels = () => {
 const openVersion = async (version: any) => {
   draftOpenBaseline = null;
   importedBundlePending.value = false;
+  publishError.value = "";
   selectedVersion.value = version;
   selectedElement.value = null;
   selectedTask.value = null;
@@ -1097,35 +1099,65 @@ const createVersion = async () => {
     hideLoading();
   }
 };
+const readPreviewForm = (): Record<string, unknown> | null => {
+  try {
+    const value = JSON.parse(previewFormData.value || "{}");
+    if (value && typeof value === "object" && !Array.isArray(value))
+      return value;
+  } catch {
+    // Invalid JSON and non-object inputs share the same correction.
+  }
+  toast.warning("測試表單資料必須是有效的 JSON 物件，例如 {}");
+  return null;
+};
 const publish = async () => {
   if (!selectedVersion.value || selectedVersion.value.versionStatus !== "DRAFT")
     return;
+  publishError.value = "";
   if (!validateSequenceFlows()) return;
+  const formData = readPreviewForm();
+  if (!formData) return;
+  const initiatorAccount = previewAccount.value.trim();
+  const oid = selectedVersion.value.oid;
+  const expectedLockVersion = selectedVersion.value.lockVersion;
   showLoading();
   try {
     const xml = (await modeler.saveXML({ format: true })).xml;
+    if (selectedVersion.value?.oid !== oid) return;
     let response = await post("/version/save-draft", {
-      oid: selectedVersion.value.oid,
+      oid,
       bpmnXml: xml,
       taskForms: currentTaskForms(),
       taskPolicies: currentTaskPolicies(),
       assignmentRules: currentAssignmentRules(),
       startPolicies: selectedVersion.value.startPolicies || [],
       groovyBindings: currentGroovyBindings(),
-      expectedLockVersion: selectedVersion.value.lockVersion,
+      expectedLockVersion,
     });
+    if (selectedVersion.value?.oid !== oid) return;
     if (!responseOk(response)) {
-      showResponse(response);
+      publishError.value = response.data?.message || "草稿儲存失敗";
       return;
     }
     const savedVersion = response.data?.value?.versions?.find(
-      (version: any) => version.oid === selectedVersion.value.oid,
+      (version: any) => version.oid === oid,
     );
-    if (savedVersion)
-      selectedVersion.value.lockVersion = savedVersion.lockVersion;
+    if (!Number.isInteger(savedVersion?.lockVersion)) {
+      publishError.value = "無法確認草稿版本，請重新載入後再發布";
+      return;
+    }
+    selectedVersion.value.lockVersion = savedVersion.lockVersion;
     response = await post("/version/publish", {
-      oid: selectedVersion.value.oid,
+      oid,
+      expectedLockVersion: savedVersion.lockVersion,
+      initiatorAccount,
+      formData,
     });
+    if (selectedVersion.value?.oid !== oid) return;
+    if (!responseOk(response)) {
+      publishError.value = response.data?.message || "發布失敗";
+      return;
+    }
     if (showResponse(response)) await apply(response.data.value);
   } finally {
     hideLoading();
@@ -1136,13 +1168,8 @@ const previewResolvers = async () => {
     toast.warning("請輸入測試申請人的帳號");
     return;
   }
-  let formData: Record<string, unknown>;
-  try {
-    formData = JSON.parse(previewFormData.value || "{}");
-  } catch {
-    toast.warning("測試表單資料不是有效的 JSON");
-    return;
-  }
+  const formData = readPreviewForm();
+  if (!formData) return;
   showLoading();
   try {
     const response = await post("/resolver-preview", {
@@ -2192,9 +2219,17 @@ onBeforeUnmount(() => modeler?.destroy());
           >SHA-256：{{ selectedVersion.bpmnSha256 }}</small
         >
       </div>
+      <div v-if="selectedVersion && publishError" class="alert alert-danger mt-3" role="alert">
+        <strong>上次發布未通過</strong>
+        <div style="white-space: pre-wrap">{{ publishError }}</div>
+      </div>
       <div v-if="selectedVersion" class="card mt-3">
         <div class="card-header">Resolver 原始候選人預覽</div>
         <div class="card-body">
+          <p v-if="selectedVersion.versionStatus === 'DRAFT'" class="small text-muted">
+            發布時會使用下方帳號與表單資料檢查所有啟用中的指派規則。
+            每條規則都須解析出簽核人。無需表單欄位時可填入 {}。
+          </p>
           <div class="input-group mb-3">
             <span class="input-group-text">測試申請人帳號</span>
             <input

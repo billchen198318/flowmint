@@ -26,6 +26,7 @@ import org.qifu.fm.dto.command.FmProcessDefCommand;
 import org.qifu.fm.dto.command.FmProcessCategoryCommand;
 import org.qifu.fm.dto.command.FmProcessVersionCommand;
 import org.qifu.fm.dto.command.FmProcessStartPolicyCommand;
+import org.qifu.fm.dto.command.FmProcessPublishCommand;
 import org.qifu.fm.dto.command.FmResolverPreviewCommand;
 import org.qifu.fm.dto.command.FmTaskAssignmentRuleCommand;
 import org.qifu.fm.dto.command.FmTaskFormRuleCommand;
@@ -276,7 +277,7 @@ public class FmProcessDefLogicServiceImpl implements IFmProcessDefLogicService {
     @Transactional(readOnly = false, rollbackFor = Exception.class)
     public DefaultResult<FmProcessDefView> saveDraft(FmProcessVersionCommand command)
             throws ServiceException {
-        FmProcessVersion version = draft(command.oid());
+        FmProcessVersion version = draft(command.oid(), command.expectedLockVersion());
         if (StringUtils.isBlank(command.bpmnXml())) {
             throw new ServiceException("BPMN XML 不可空白");
         }
@@ -380,20 +381,40 @@ public class FmProcessDefLogicServiceImpl implements IFmProcessDefLogicService {
 
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public DefaultResult<FmProcessDefView> publish(String versionOid) throws ServiceException {
+    public DefaultResult<FmProcessDefView> publish(FmProcessPublishCommand command) throws ServiceException {
+        if (command == null || StringUtils.isBlank(command.oid()) || command.expectedLockVersion() == null) {
+            throw new ServiceException(BaseSystemMessage.parameterIncorrect());
+        }
+        String versionOid = command.oid();
         FmProcessVersion snapshot = processVersionService.selectByPrimaryKey(versionOid)
                 .getValueEmptyThrowMessage();
         tenantAccessGuard.requireAccess(snapshot.getTenantId());
         List<FmGroovyBindingCommand> bindings = groovyBindings(snapshot);
         if (bindings.isEmpty()) {
-            return groovyPublisher.transaction(() -> publishInTransaction(versionOid, null));
+            return groovyPublisher.transaction(() -> publishInTransaction(command, null));
         }
         groovyPublisher.requireAccess(snapshot.getTenantId());
         Integer lockVersion = processVersionService.findDraftLockVersion(snapshot.getTenantId(), versionOid);
         if (lockVersion == null || !"DRAFT".equals(snapshot.getVersionStatus())) {
             throw new ServiceException("GROOVY_PUBLICATION_DRAFT_REQUIRED");
         }
+        requireDraftRevision(command.expectedLockVersion(), lockVersion);
         FmProcessDef definition = findDef(snapshot.getTenantId(), snapshot.getProcessDefId());
+        VerifiedPublication evidence;
+        try {
+            evidence = compilePublication(snapshot, definition, bindings);
+        } catch (ServiceException failure) {
+            FmProcessPublishValidator.validateTogether(
+                    () -> { throw failure; },
+                    () -> validatePublication(snapshot, definition, command, true));
+            throw failure;
+        }
+        return groovyPublisher.commit(snapshot.getTenantId(), versionOid, lockVersion, evidence,
+                () -> publishInTransaction(command, evidence));
+    }
+
+    private VerifiedPublication compilePublication(FmProcessVersion snapshot,
+            FmProcessDef definition, List<FmGroovyBindingCommand> bindings) throws ServiceException {
         List<FmTaskFormRule> rules = taskFormRules(snapshot);
         if (rules.isEmpty()) {
             throw new ServiceException("GROOVY_PUBLICATION_FORM_REQUIRED");
@@ -413,37 +434,55 @@ public class FmProcessDefLogicServiceImpl implements IFmProcessDefLogicService {
         if (forms.size() != 1) {
             throw new ServiceException("GROOVY_PUBLICATION_FORM_INVALID");
         }
-        VerifiedPublication evidence = groovyPublisher.compile(snapshot, definition.getProcessKey(),
+        return groovyPublisher.compile(snapshot, definition.getProcessKey(),
                 bindings, forms.getFirst().schemaContent());
-        return groovyPublisher.commit(snapshot.getTenantId(), versionOid, lockVersion, evidence,
-                () -> publishInTransaction(versionOid, evidence));
     }
 
-    private DefaultResult<FmProcessDefView> publishInTransaction(String versionOid,
-            VerifiedPublication evidence) throws ServiceException {
-        FmProcessVersion version = draft(versionOid);
-        FmProcessDef processDef = findDef(version.getTenantId(), version.getProcessDefId());
-        if ("INACTIVE".equals(processDef.getStatus())) {
-            throw new ServiceException("已停用流程不可發布版本");
-        }
-        requireActiveCategory(version.getTenantId(), processDef.getCategory());
-        if (evidence == null) {
+    private void validatePublication(FmProcessVersion version, FmProcessDef processDef,
+            FmProcessPublishCommand command, boolean allowGroovy) throws ServiceException {
+        List<FmTaskAssignmentRule> rules = assignmentRules(version);
+        FmProcessPublishValidator.validateTogether(
+                () -> validatePublicationTasks(version, processDef, allowGroovy, rules),
+                () -> FmStartFormSelection.select(taskFormRules(version),
+                        new tools.jackson.databind.ObjectMapper()),
+                () -> validateStartPoliciesForPublish(version),
+                () -> processPublishValidator.validatePreview(command, rules, assignmentResolverService));
+    }
+
+    private void validatePublicationTasks(FmProcessVersion version, FmProcessDef processDef,
+            boolean allowGroovy, List<FmTaskAssignmentRule> rules) throws ServiceException {
+        if (!allowGroovy) {
             validateBpmn(version.getBpmnXml(), processDef.getProcessKey());
         } else {
             bpmnDesignValidator.validateDraft(version.getBpmnXml(), processDef.getProcessKey(), true);
         }
         Set<String> taskKeys = userTaskKeys(version.getBpmnXml());
-        processPublishValidator.validate(taskKeys, taskFormRules(version),
-                taskPolicies(version), assignmentRules(version));
-        validateTaskFormsForPublish(version, taskKeys);
-        FmStartFormSelection.select(taskFormRules(version),
-                new tools.jackson.databind.ObjectMapper());
-        validateGatewayFormFieldsForPublish(version);
-        validateTaskPoliciesForPublish(version, taskKeys);
-        validateAssignmentRulesForPublish(version);
-        validateLevelMatchModesForPublish(version);
-        validateApprovalGroupModesForPublish(version);
-        validateStartPoliciesForPublish(version);
+        FmProcessPublishValidator.validateTogether(
+                () -> validateGatewayFormFieldsForPublish(version),
+                () -> validateTaskConfiguration(version, taskKeys, rules));
+    }
+
+    private void validateTaskConfiguration(FmProcessVersion version, Set<String> taskKeys,
+            List<FmTaskAssignmentRule> rules) throws ServiceException {
+        processPublishValidator.validate(taskKeys, taskFormRules(version), taskPolicies(version), rules);
+        FmProcessPublishValidator.validateTogether(
+                () -> validateTaskFormsForPublish(version, taskKeys),
+                () -> validateTaskPoliciesForPublish(version, taskKeys),
+                () -> validateAssignmentRulesForPublish(version),
+                () -> validateLevelMatchModesForPublish(version),
+                () -> validateApprovalGroupModesForPublish(version));
+    }
+
+    private DefaultResult<FmProcessDefView> publishInTransaction(FmProcessPublishCommand command,
+            VerifiedPublication evidence) throws ServiceException {
+        String versionOid = command.oid();
+        FmProcessVersion version = draft(versionOid, command.expectedLockVersion());
+        FmProcessDef processDef = findDef(version.getTenantId(), version.getProcessDefId());
+        if ("INACTIVE".equals(processDef.getStatus())) {
+            throw new ServiceException("已停用流程不可發布版本");
+        }
+        requireActiveCategory(version.getTenantId(), processDef.getCategory());
+        validatePublication(version, processDef, command, evidence != null);
         String runtimeBpmnXml = runtimeBpmnXml(version, evidence);
         String resourceName = processDef.getProcessKey() + "-v" + version.getVersionNo()
                 + ".bpmn20.xml";
@@ -900,13 +939,21 @@ public class FmProcessDefLogicServiceImpl implements IFmProcessDefLogicService {
         }
     }
 
-    private FmProcessVersion draft(String oid) throws ServiceException {
+    private void requireDraftRevision(Integer expected, Integer current) throws ServiceException {
+        if (expected == null || !expected.equals(current)) {
+            throw new ServiceException("流程草稿已被修改，請重新載入後再操作");
+        }
+    }
+
+    private FmProcessVersion draft(String oid, Integer expectedLockVersion) throws ServiceException {
         FmProcessVersion version = processVersionService.selectByPrimaryKey(oid)
                 .getValueEmptyThrowMessage();
         tenantAccessGuard.requireAccess(version.getTenantId());
-        if (processVersionService.lockDraft(version.getTenantId(), oid) == null) {
+        Integer current = processVersionService.lockDraft(version.getTenantId(), oid);
+        if (current == null) {
             throw new ServiceException("流程版本已發布或不存在，請重新載入");
         }
+        requireDraftRevision(expectedLockVersion, current);
         version = processVersionService.selectByPrimaryKey(oid).getValueEmptyThrowMessage();
         if (!"DRAFT".equals(version.getVersionStatus())) {
             throw new ServiceException("已發布或已退役版本不可修改");

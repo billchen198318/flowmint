@@ -8,6 +8,8 @@
 
 ### BUG-016：連線池管理缺少操作人的 Tenant 資料授權檢查
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。連線池選項限定可讀租戶，載入時檢查原租戶。兩項授權測試通過。
+
 - 嚴重度：高。性質：Java 權限邊界；與 BUG-003 同類型，但可影響外部資料庫連線設定。
 - 預期：全域 Program 權限之外，讀取、編輯、停用或測試某 Tenant 的連線池時，須驗證操作人有該 Tenant 的資料權限。
 - 實際：`FmDataSourcePoolLogicServiceImpl` 的 `load()`、`update()`、`deactivate()` 依 OID 存取；`create()` 與 `test()` 只驗證目標 Tenant 存在且啟用。所有方法均未呼叫 `FmTenantAccessGuard` 或等價檢查，`tenantOptions()` 也列出所有啟用 Tenant。持有連線池 Program 權限的使用者可對其他 Tenant 的連線池操作。
@@ -18,6 +20,8 @@
 - 清單現在要求指定且可讀的 Tenant；Logic 對目標 Tenant 或既存 Pool 所屬 Tenant 執行 `FmTenantAccessGuard` 檢查，Tenant 選項僅回傳可讀範圍。`FmDataSourcePoolTenantAccessTest` 驗證跨 Tenant 載入拒絕及選項過濾，目標測試通過。尚未以多 Tenant 帳號進行 HTTP 驗收。
 
 ### BUG-163：測試既有 Pool 時可把儲存的密碼用於任意新連線目標
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。變更連線目標時，測試與更新均不可沿用原密碼，測試通過。
 
 - 嚴重度：高。性質：Java DataSource Pool 憑證使用邊界；靜態推論，未連接外部目標或讀取密碼。
 - 預期：編輯頁密碼留空表示沿用既有 Pool 的密碼時，測試連線應只對既存的受控連線目標使用該密碼；若 JDBC URL 或帳號改變，應要求提供新密碼或明確授權，避免把原憑證送往未核准的資料庫端點。
@@ -30,6 +34,8 @@
 
 ### BUG-164：Validation Query 可執行資料異動且在借用連線時重複觸發
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。連線驗證僅允許常數探測，且在解密前拒絕不合規的既有設定，測試通過。
+
 - 嚴重度：高。性質：Java DataSource Pool／SQL 執行邊界；依程式與 HikariCP 行為靜態推論，未送出寫入 SQL。
 - 預期：用於連線健康檢查的 SQL 應限制為安全的唯讀查詢；測試與正式借用連線都不能藉此執行未經 Data Action 步驟、交易與權限檢查的資料異動。
 - 實際：Vue 的「驗證 SQL」是任意文字輸入。`FmDataSourcePoolLogicServiceImpl.validate()` 未驗證 SQL 種類，`apply()` 原樣保存；`test()` 與 `FmDataSourcePoolRegistry.config()` 均將其交給 Hikari 的 `setConnectionTestQuery()`。Hikari 會在連線驗證時執行該語句；預設 `autoCommit=true`，且程式未設定唯讀連線。因此若 Pool 帳號有寫入權限，管理者填入有效的資料異動 SQL 後，測試連線或正式 Data Action 借用連線時可執行異動，且可能多次觸發。
@@ -41,6 +47,8 @@
 
 ### BUG-165：Pool Mapper 忽略 Pool ID 與狀態，Data Action 可連到錯誤或停用的資料庫
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。Mapper 有 POOL_ID 與 STATUS 篩選，Registry 拒絕錯誤或停用連線池的測試通過。
+
 - 嚴重度：高。性質：Java／MyBatis Pool 選取邊界；多 Pool 與停用情境由程式碼推論，未異動現有 Pool。
 - 預期：Data Action 建立／發布時只接受同 Tenant 的 ACTIVE 且 ID 相符的 Pool；Runtime 應以該 `POOL_ID` 建立連線，停用後不得再借用。
 - 實際：`FmDataSourcePoolMapper.xml` 的 `selectListByParams` 與 `baseConditions` 只有 `TENANT_ID` 條件，忽略呼叫端提供的 `poolId`、`status`。`FmDataSourcePoolRegistry.loadActivePool()` 傳入這兩個條件後，實際取得該 Tenant 查詢結果的第一筆 Pool，不論要求哪個 ID 或它是否停用；`get()` 仍以要求的 ID 建立快取鍵。`FmDataActionLogicServiceImpl.validatePool()` 只判斷查詢結果非空，因此只要 Tenant 有任一 Pool，即可通過錯誤或停用 Pool ID 的驗證。`poolOptions()` 同樣會顯示停用 Pool。若停用的 Pool 是查詢結果第一筆，Runtime 仍可為它建立連線；若有多個 Pool，Action 可能在另一個資料庫執行。原先 BUG-165 對 `loadActivePool()` 會先拒絕停用 Pool 的推論已由此 Mapper 核對推翻，本條以實際根因取代。
@@ -51,6 +59,8 @@
 - Pool Mapper 現在依傳入的 `POOL_ID` 與 `STATUS` 篩選；Registry 建立連線前再次確認 Tenant、Pool ID 與 ACTIVE 狀態，Data Action 發布檢查及選項也做相同防護。Mapper SQL 與 Registry 錯誤結果的目標測試通過；尚未以兩筆 Pool 或停用 Pool 進行 MariaDB／HTTP 整合驗收。
 
 ### BUG-168：管理表單無法設定 Idle Timeout 與 Max Lifetime
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。DataSourcePoolForm 有 idleTimeoutMs 和 maxLifetimeMs 數值輸入與下限檢查，未操作瀏覽器。
 
 - 嚴重度：低。性質：Vue 管理功能缺口；已由表單模板與後端欄位對照確認。
 - 預期：DataSource Pool 管理頁可維護後端支援的主要連線池參數，包含 `idleTimeoutMs` 與 `maxLifetimeMs`；`backend/doc/20-動態資料服務規格.md` 第 4.1 節將 Timeout 與 Lifetime 列為可配置項目。

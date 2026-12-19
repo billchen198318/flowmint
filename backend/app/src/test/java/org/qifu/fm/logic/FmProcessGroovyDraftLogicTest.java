@@ -1,5 +1,6 @@
 package org.qifu.fm.logic;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -16,6 +17,7 @@ import org.qifu.base.exception.ServiceException;
 import org.qifu.base.model.DefaultResult;
 import org.qifu.fm.domain.tenant.FmTenantAccessGuard;
 import org.qifu.fm.domain.workflow.FmGroovyDesignAccess;
+import org.qifu.fm.dto.command.FmProcessPublishCommand;
 import org.qifu.fm.dto.command.FmProcessVersionCommand;
 import org.qifu.fm.entity.FmProcessDef;
 import org.qifu.fm.entity.FmProcessVersion;
@@ -31,6 +33,27 @@ class FmProcessGroovyDraftLogicTest {
     private final IFmProcessSystemTaskService bindings = mock(IFmProcessSystemTaskService.class);
     private final FmTenantAccessGuard access = mock(FmTenantAccessGuard.class);
     private final FmGroovyDesignAccess groovyAccess = mock(FmGroovyDesignAccess.class);
+    private final IFmGroovyPublishCoordinatorLogicService publisher =
+            mock(IFmGroovyPublishCoordinatorLogicService.class);
+
+    @Test
+    void publishRejectsAnotherEditorsSaveBeforeDeployment() throws Exception {
+        var version = new FmProcessVersion();
+        version.setOid("V1");
+        version.setTenantId("T1");
+        version.setProcessDefId("P1");
+        version.setVersionNo(1);
+        version.setVersionStatus("DRAFT");
+        when(versions.selectByPrimaryKey("V1")).thenReturn(result(version));
+        when(versions.lockDraft("T1", "V1")).thenReturn(4);
+        when(publisher.transaction(any())).thenAnswer(call ->
+                call.<IFmGroovyPublishCoordinatorLogicService.PublicationWork<?>>getArgument(0).execute());
+        var error = assertThrows(ServiceException.class, () -> logic().publish(
+                new FmProcessPublishCommand("V1", 3, "user", java.util.Map.of())));
+        assertTrue(error.getMessage().contains("重新載入"));
+        verify(versions).lockDraft("T1", "V1");
+        verifyNoInteractions(definitions);
+    }
 
     @Test
     void removingLastGroovyNodeStillRequiresDesignCapability() throws Exception {
@@ -51,10 +74,14 @@ class FmProcessGroovyDraftLogicTest {
         doThrow(new ServiceException("GROOVY_DESIGN_DENIED")).when(groovyAccess).require("T1");
         var command = new FmProcessVersionCommand("V1", """
                 <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" targetNamespace="test">
-                  <process id="P1"><startEvent id="start"/><endEvent id="end"/></process>
+                  <process id="P1">
+                    <startEvent id="start"/><endEvent id="end"/>
+                    <sequenceFlow id="flow" sourceRef="start" targetRef="end"/>
+                  </process>
                 </definitions>
                 """, List.of(), List.of(), List.of(), List.of(), List.of(), 0);
-        assertThrows(ServiceException.class, () -> logic().saveDraft(command));
+        var failure = assertThrows(ServiceException.class, () -> logic().saveDraft(command));
+        org.junit.jupiter.api.Assertions.assertEquals("GROOVY_DESIGN_DENIED", failure.getMessage());
         verify(groovyAccess).require("T1");
         verify(versions, never()).update(any());
         verify(bindings, never()).replaceDraftVersion(any(), any(), any(), any());
@@ -129,7 +156,7 @@ class FmProcessGroovyDraftLogicTest {
     private FmProcessDefLogicServiceImpl logic() {
         return new FmProcessDefLogicServiceImpl(definitions, null, versions, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null, null,
-                null, access, null, bindings, groovyAccess, true, null);
+                null, access, null, bindings, groovyAccess, true, publisher);
     }
 
     private <T> DefaultResult<T> result(T value) {

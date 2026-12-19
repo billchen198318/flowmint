@@ -343,6 +343,8 @@ Request：
 versionNo、deployment 狀態，以及去重後 Form 清單：formId、formName、formVersionNo、schemaHash、
 bindingUsage（`START`／`USER_TASK`）、taskDefinitionKeys、fieldPolicy 摘要。只有 `START` Form 可用於發單。
 
+已發布流程固定綁定的表單若因新版發布而退役，流程綁定清單仍列出原版本。外部系統須明確傳入該版號，且表單範本必須綁定於白名單內的已發布流程。拋單另須符合該流程版本的起單表單設定。省略版號只選目前發布版，若不符合綁定便拒絕送單。
+
 ### 7.2 Form Template JSON
 
 `POST /design/forms/template`，Scope：`design.form.read`

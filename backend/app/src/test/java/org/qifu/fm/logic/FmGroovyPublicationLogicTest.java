@@ -186,8 +186,10 @@ class FmGroovyPublicationLogicTest {
         var policies = mock(org.qifu.fm.service.IFmTaskPolicyService.class);
         when(policies.findByVersion("T", "P", 1)).thenReturn(List.of());
         var validator = mock(org.qifu.fm.domain.workflow.FmDataActionTaskPublishValidator.class);
+        when(rules.publishedFormOptions("T")).thenReturn(List.of(
+                new org.qifu.fm.dto.view.FmPublishedFormOptionView("F", 1, "Form", form.getSchemaContent())));
         var publisher = new org.qifu.fm.logic.impl.FmProcessDefLogicServiceImpl(
-                null, null, null, null, null, policies, null, null, null, null,
+                null, null, null, null, rules, policies, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null,
                 validator, null, null, false, null);
         var method = publisher.getClass().getDeclaredMethod("runtimeBpmnXml", FmProcessVersion.class,

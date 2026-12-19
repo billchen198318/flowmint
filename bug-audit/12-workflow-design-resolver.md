@@ -1,6 +1,8 @@
 ## 12 流程設計、版本、發布與 Resolver（`FM_PROG004D0001`）— 靜態／唯讀盤查完成
 
-> 最新接手狀態（2026-10-10）：BUG-090、BUG-135 已在 2026-10-06／07 修正，現行驗證器分別檢查所有 Sequence Flow 的條件及 User Task 屬性；BUG-138 已由 Flowable H2 引擎測試驗證修正。本檔下方較早的「尚未修正／待重現」敘述是歷史盤查結果。其他條目仍須逐項確認，不可直接視為已修正。
+> 最新接手狀態（2026-12-18）：BUG-133、BUG-181 已修正並通過定向測試。以下舊紀錄保留供追溯。
+
+> 接手狀態（2026-10-10）：BUG-090、BUG-135 已在 2026-10-06／07 修正，現行驗證器分別檢查所有 Sequence Flow 的條件及 User Task 屬性；BUG-138 已由 Flowable H2 引擎測試驗證修正。本檔下方較早的「尚未修正／待重現」敘述是歷史盤查結果。其他條目仍須逐項確認，不可直接視為已修正。
 
 2026-10-05 收尾結論：既有規格／Java／Vue／唯讀資料核對見下方紀錄。本輪補對 `FMPROG004D0001Controller` 的管理端點、`FmAssignmentResolverService.resolveType()` 的 15 種 Resolver 分支及核決目標 5 種分支、`FmIncidentOperationsLogicServiceImpl` 的 Incident 重派／重試與 ALL／SEQUENTIAL 邊界、設計器的版本匯入／匯出，以及 BPMN／多人簽核相關測試。BUG-085／088～089／096～099／103／107／148～149／180 涵蓋既有 Resolver 差異，BUG-138／139 涵蓋多人簽核 Incident；跨 Tenant 權限由 Controller／Logic 的 Guard 路徑核對。先前 MariaDB 唯讀證據為流程版本 4 筆 PUBLISHED、0 筆 DRAFT，現有員工／規則與權限資料見下方紀錄。本輪未重新連資料庫、部署流程或逐型建立 Preview／Runtime 案例；這些是重現限制，不將 42 條觀察宣稱為已確認缺陷。
 
@@ -33,12 +35,18 @@
 
 ### BUG-013：Groovy 草稿開關關閉時，流程草稿儲存忽略版本鎖
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。流程草稿測試確認過期版本不能覆寫 XML 或綁定，等待期間已發布的版本也不能編輯。
+
+**已補修（2026-12-18）**。鎖定草稿後先核對畫面版本，儲存仍以條件更新推進版本。發布前後的版本銜接見 BUG-091。
+
 - 嚴重度：中。性質：Java 並行編輯；僅在 `flowmint.groovy.draft-enabled=false` 配置下發生。
 - 預期：兩位設計者同時編輯同一流程草稿時，後送者若帶舊的 `expectedLockVersion`，應收到衝突訊息並重新載入，避免覆蓋先送者的 BPMN、表單綁定及簽核設定。
 - 實際：`FmProcessDefLogicServiceImpl.saveDraft()` 只有在 `groovyDraftEnabled=true` 分支呼叫 `advanceDraftLock()` 比較預期版本；開關為 `false` 時略過檢查，直接覆寫草稿及各種關聯。前端 `ProcessDesignerForm.vue` 仍送 `expectedLockVersion`，但後端忽略。`@Value` 預設為 `false`，本機特定 profile 才設為 `true`。
 - 證據：`backend/app/src/main/java/org/qifu/fm/logic/impl/FmProcessDefLogicServiceImpl.java` 的 `saveDraft()` 與建構子 `@Value`；`frontend-v-nx/pages/fm_prog004d0001/components/ProcessDesignerForm.vue` 送版本值。MariaDB `fm_process_version` 有 `LOCK_VERSION` 欄位，目前 4 筆 Published、0 筆 Draft，無現成草稿可唯讀重現並行衝突。
 
 ### BUG-014：流程發布未拒絕沒有有效成員的簽核群組
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。validateApprovalGroup 逐層核對成員期間、有效員工與可用帳號，靜態確認。
 
 - 嚴重度：高。性質：Java 發布檢查與 Resolver。
 - 預期：`README.md` 的簽核群組驗收條件要求「群組不存在、停用、無有效成員、設定格式錯誤或派送模式不一致時禁止發布」。
@@ -47,12 +55,16 @@
 
 ### BUG-085：固定帳號 Resolver 發布檢查漏掉員工生效期間
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。核對 validateFixedAccount 的員工有效性檢查，發布參照期間測試通過。
+
 - 嚴重度：中。性質：Java 發布檢查與 Runtime 解析條件不一致；現有 ACTIVE 但期間無效員工 0 筆，未重現。
 - 預期：流程發布時，`FIXED_ACCOUNT`、其 Fallback 及核決權限內部固定帳號目標，都應符合 Runtime 的有效員工條件；已過期或尚未生效的員工不得作為可解析簽核人通過發布。
 - 實際：`FmProcessDefLogicServiceImpl.validateFixedAccounts()` 以 `STATUS='ACTIVE'` 找員工並檢查有效 Tenant membership，卻未檢查員工 `EFFECTIVE_FROM`／`EFFECTIVE_TO`。同服務的 `resolverAccountOptions()` 也會列出這類員工。`FmAssignmentResolverService.activeEmployeeByAccount()` 在 Runtime／Preview 會檢查員工期間，故發布可通過但實際解析結果為找不到有效帳號。
 - 證據：`FmProcessDefLogicServiceImpl` 的 `validateResolverReference()`／`validateAuthorityTargets()`／`validateFixedAccounts()`／`resolverAccountOptions()`，`FmAssignmentResolverService.fixedAccounts()`／`activeEmployeeByAccount()`。MariaDB 唯讀確認員工表有期間欄位，目前無符合此缺陷的現成資料；需在隔離資料下驗證實際發布結果。
 
 ### BUG-086：編輯流程分類可繞過使用中分類的停用檢查
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。分類停用會檢查仍在使用的流程，靜態確認。
 
 - 嚴重度：中。性質：Java 同一狀態轉換的驗證不一致；現有資料可確認引用存在，但未執行異動重現。
 - 預期：仍有未停用流程引用的分類，不論從專用停用操作或一般編輯儲存送出 `INACTIVE`，都應拒絕停用。
@@ -61,12 +73,16 @@
 
 ### BUG-087：核決權限沒有啟用規則或不在生效期間時仍可通過流程發布
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。validateApprovalAuthority 要求權限啟用且 validateAuthorityTargets 通過。
+
 - 嚴重度：高。性質：Java 發布驗證與 Runtime 解析條件不一致；目前無現成資料重現。
 - 預期：流程的 `APPROVAL_AUTHORITY` 規則若引用沒有任何啟用核決規則、尚未生效或已過期的權限主檔，發布時應阻擋，避免簽核節點在 Runtime 必然找不到核決路徑。
 - 實際：權限建立時要求 `rules` 非空，但允許全部設為 `INACTIVE`，之後亦可更新為全部停用。流程發布的 `validateResolverReference()` 只要求權限主檔 `STATUS='ACTIVE'`，未檢查 `EFFECTIVE_FROM`／`EFFECTIVE_TO`；`validateAuthorityTargets()` 只遍歷啟用規則，若集合為空就直接回傳 `true`。Runtime `FmAssignmentResolverService.approvalAuthority()` 會檢查主檔期間，在沒有啟用規則時也回傳 `NOT_FOUND`。
 - 證據：`FmApprovalAuthorityLogicServiceImpl.validate()`／`validateRule()`／`update()`，`FmProcessDefLogicServiceImpl.validateResolverReference()`／`validateAuthorityTargets()`，`FmAssignmentResolverService.approvalAuthority()`。MariaDB 唯讀查詢顯示目前 4 筆 ACTIVE 權限，沒有「ACTIVE 主檔但零 ACTIVE 規則」或期間無效的資料；未修改資料驗證。
 
 ### BUG-088：逐級主管已達目標層級但候選人失效時誤回報解析成功
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。逐級解析要求加入候選後人數增加才可回報達標，靜態確認。
 
 - 嚴重度：中。性質：Java Resolver 結果狀態與候選人不一致；現有資料無對應情境。
 - 預期：`TARGET_LEVEL_HEAD` 的 `UP_TO_LEVEL` 模式須收集有效簽核人直到目標層級；到達目標層級但該層主管的員工或 Tenant membership 已失效、且沒有其他有效候選人時，應回報無法解析，避免 Preview 顯示成功而 Runtime 不能指派。
@@ -75,12 +91,16 @@
 
 ### BUG-089：第一順位部門主管帳號失效時不嘗試有效候補主管
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。主管選擇有後續候選遞補，正式主管測試涵蓋任職失效情境。未實測帳號停用。
+
 - 嚴重度：中。性質：Java Resolver 候補解析；現有資料無對應失效配置。
 - 預期：部門有多筆依優先序排列且期間有效的主管配置時，若第一筆指向的員工或 Tenant membership 失效，應繼續嘗試有效的候補主管。`backend/doc/03-組織與簽核人規格.md` 的解析順序包含 HEAD、ACTING_HEAD／DEPUTY_HEAD 候補。
 - 實際：`firstOrgUnitHead()` 只按配置 `STATUS` 與期間篩選後取第一筆；`orgUnitHead()` 隨後才呼叫 `employeeResult()` 檢查員工與 membership，若無效直接回 `NOT_FOUND`。`levelHeadChain()` 同樣只取每層第一筆，`addEmployeeCandidate()` 會略過失效者但不再查同部門下一順位。因而可漏掉仍有效的候補主管。此項與既有主管類型優先序問題不同，重點是第一筆候選失效後沒有繼續搜尋。
 - 證據：`FmAssignmentResolverService.firstOrgUnitHead()`、`orgUnitHead()`、`levelHeadChain()`、`activeEmployeeById()`。MariaDB 唯讀查詢顯示目前期間有效的主管配置指向失效員工 0 筆；未建立資料重現。
 
 ### BUG-090：非多出口 Gateway 的 Sequence Flow 條件未套用受控格式驗證
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。rejectsArbitraryConditionsOutsideMultiExitGateways 通過。
 
 - 修正狀態：**已修正（2026-10-06；2026-10-10 複核）**。`validateAllConditions()` 檢查所有非空 Sequence Flow 條件，並拒絕混用邏輯運算子；原多出口 Gateway 的額外規則仍由 `validateGateway()` 處理。下方「實際」為修正前情況。
 
@@ -91,12 +111,18 @@
 
 ### BUG-091：一般流程草稿併發發布可能重複部署並覆寫部署 ID
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。發布前遇其他編輯者已儲存時拒絕部署的測試通過，未實測並行交易。
+
+**已補修（2026-12-18）**。原有資料列鎖可防止重複部署，但測試確認預期版本 3、取得鎖時已為 4 仍會繼續讀取流程定義。發布現在必須帶入剛儲存的 expectedLockVersion，鎖定後不符即拒絕。Groovy 編譯前亦會核對。FmProcessGroovyDraftLogicTest 通過，包含修正 BPMN 連線後的移除末個 Groovy 節點權限測試。
+
 - 嚴重度：中。性質：Java／MariaDB 併發發布；現有資料無草稿，未以同時請求實測。
 - 預期：同一流程版本從 `DRAFT` 轉為 `PUBLISHED` 應只成功一次；第二個發布請求必須發現版本已改變並拒絕，不能再次部署同版 BPMN。
 - 實際：沒有 Groovy 綁定的 `publish()` 直接透過交易執行 `publishInTransaction()`；當 `groovyDraftEnabled=false` 時，`draft()` 只讀取並檢查狀態，沒有 `FOR UPDATE` 或鎖版本更新。兩個交易可先後讀到 `DRAFT`，分別呼叫 Flowable `deploy()`；`FmProcessVersionMapper.update` 最後只以 OID 更新，沒有 `VERSION_STATUS='DRAFT'` 或 `LOCK_VERSION` 條件，較後提交者可能覆寫前者的 Deployment ID。Groovy 有綁定的發布另有編譯證據與鎖處理，本條限一般發布路徑。
 - 證據：`FmProcessDefLogicServiceImpl.publish()`／`publishInTransaction()`／`draft()`、`FmProcessVersionMapper.xml` 的 `lockDraft` 與一般 `update`。MariaDB 唯讀 `SHOW CREATE TABLE fm_process_version` 顯示版本唯一鍵與 `LOCK_VERSION`，但目前 4 筆均已發布、0 筆草稿；未執行併發異動驗證。
 
 ### BUG-092：停用簽核群組後其成員仍可命中流程起單政策
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。起單群組資格以 activeGroupIds 過濾，靜態確認。
 
 - 嚴重度：中。性質：Java Runtime 授權與群組狀態不一致；現有群組均啟用且起單政策未使用群組，無資料重現。
 - 預期：`APPROVAL_GROUP` 起單政策只應讓目前有效且群組主檔仍為 `ACTIVE` 的成員命中；停用群組應立即停止藉該群組起單。
@@ -105,12 +131,16 @@
 
 ### BUG-093：設計器儲存草稿失敗時流程主檔可能已先儲存
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。設計器分別提示草稿失敗或未確認。兩個 API 仍可能部分保存，未實測網路中斷。
+
 - 嚴重度：中。性質：Vue／Java 分步儲存一致性；未以故意失敗請求實測。
 - 預期：使用者按一次「儲存草稿」時，若 BPMN、節點設定或版本鎖檢查失敗，畫面應清楚表示哪些資料已保存；不應先提示儲存成功，卻只留下主檔變更而草稿仍是舊版。
 - 實際：`ProcessDesignerForm.vue.save()` 先呼叫 `/update` 更新流程名稱、分類、排序和說明，`showResponse()` 立即顯示成功；之後才呼叫 `/version/save-draft` 保存 XML、表單、Task Policy、Resolver 與起單政策。兩個 API 各自交易；後者若因驗證或版本鎖失敗，前者不會回滾，畫面只再顯示第二步失敗。使用者會得到一次成功及一次失敗訊息，資料形成部分保存。
 - 證據：`frontend-v-nx/pages/fm_prog004d0001/components/ProcessDesignerForm.vue` 的 `save()`／`showResponse()`，`FmProcessDefLogicServiceImpl.update()`／`saveDraft()` 分別標註獨立交易。現有資料沒有 DRAFT 版本，未透過瀏覽器製造失敗情境；此結論依呼叫與交易順序推論。
 
 ### BUG-094：Gateway 欄位發布檢查要求所有 Task 表單都含同一欄位
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。待契約確認。validateGatewayFormFieldsForPublish 仍逐張檢查全部 Task 表單。需確認是否只限起單表單，未標為已修正。
 
 - 嚴重度：中。性質：Java 發布驗證過度限制；現有流程均使用單一表單，無多表單情境重現。
 - 預期：每個 User Task 各自綁定一張已發布表單；Gateway 使用的欄位應針對實際提供該條件資料的表單或流程資料契約驗證，不應要求與該 Gateway 無關的其他 Task 表單也含同名欄位。
@@ -119,12 +149,16 @@
 
 ### BUG-095：已發布流程引用的核決權限可原地修改並改變後續簽核結果
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。已發布流程的主要及備援核決權限禁止原地變更，參照測試通過。
+
 - 嚴重度：高。性質：發布版本與 Runtime 規則一致性；未異動資料重現。
 - 預期：流程發布時通過驗證的核決權限條件與目標，應隨該發布版本固定；調整共用規則應建立可追溯的新版本，避免既有流程實例在相同表單資料下得到不同簽核人。`backend/doc/04-流程與表單規格.md` 明定已發布版本不可修改，並要求發布時驗證核決權限條件。
 - 實際：`FmApprovalAuthorityLogicServiceImpl.update()` 可直接修改權限主檔，並由 `replaceRules()` 替換原規則，沒有檢查已發布流程引用或建立規則快照。`FmAssignmentResolverService.approvalAuthority()` 執行時依權限 ID 查目前主檔與規則，故發布後修改共用權限，會改變舊發布版本及既有流程實例後續任務的解析結果。Vue 編輯面板可儲存這些規則；即使已發布版本的面板設為停用，後端 `/approval-authority/update` 仍可直接呼叫。
 - 證據：`FmApprovalAuthorityLogicServiceImpl.update()`／`replaceRules()`、`FmAssignmentResolverService.approvalAuthority()`、`FMPROG004D0001Controller` 的 `/approval-authority/update`，以及 `ProcessDesignerForm.vue`／`ApprovalAuthorityPanel.vue`。現有權限與發布流程的引用關係尚未逐筆驗證；結論依靜態呼叫與資料更新路徑推論。
 
 ### BUG-096：符合目標層級的主管員工失效時，不繼續尋找上層有效主管
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。層級符合後另要求 activeEmployeeById 成功才返回，否則繼續搜尋。
 
 - 嚴重度：中。性質：Java Resolver 候選人解析；現有員工均為 ACTIVE，未建立失效情境重現。
 - 預期：`NEXT_HIGHER_LEVEL_HEAD` 應找到下一位有效且層級較高的主管；`TARGET_LEVEL_HEAD` 的 `EXACT_OR_HIGHER` 模式亦應在目前符合條件者失效時繼續沿主管鏈尋找有效人員。
@@ -133,12 +167,16 @@
 
 ### BUG-097：表單選人 Resolver 發布時只查欄位存在，未確認帳號欄位型態
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。維持原誤判結論。現有契約容許帳號值，沒有僅限人員選擇器的依據。
+
 - 嚴重度：中。性質：流程發布驗證與 Runtime 解析契約不一致；尚未建立測試流程重現。
 - 預期：`FORM_ACCOUNT_FIELD`／`FORM_ACCOUNT_FIELD_MANAGER` 應只允許能產生員工帳號的表單欄位，發布時須檢查欄位設定與值形態，避免非帳號值被當成簽核人。
 - 實際：`validateFormAccountField()` 僅以 `FmFormFieldCatalog.fields()` 回傳的 key 集合檢查欄位存在；Catalog 收集所有輸入型元件，不辨識人員選擇、普通文字、數字或其他欄位。設計器的 `selectedFormFields` 也提供一般表單欄位。數字或一般文字欄位因此可通過發布；Runtime 會把值轉成字串並查員工帳號，通常回 `NOT_FOUND`。
 - 證據：`FmProcessDefLogicServiceImpl.validateFormAccountField()`、`FmFormFieldCatalog.collect()`、`ProcessDesignerForm.vue` 的表單欄位選單，以及 `FmAssignmentResolverService.formAccountField()`／`formAccountFieldManager()`。目前僅靜態推論，未部署含非帳號欄位的流程。
 
 ### BUG-098：Fallback 表單選人欄位未經發布時的表單欄位存在檢查
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。validateFallbackReference 對備援表單帳號來源呼叫 validateFormAccountField。
 
 - 嚴重度：中。性質：Java 發布驗證遺漏；尚未建立測試流程重現。
 - 預期：主要或 Fallback 使用 `FORM_ACCOUNT_FIELD`／`FORM_ACCOUNT_FIELD_MANAGER` 時，都應確認 `fieldKey` 存在於該 User Task 綁定的已發布表單；否則 Fallback 觸發時必然無法依欄位取人。
@@ -147,12 +185,18 @@
 
 ### BUG-099：表單指定人員主管 Resolver 無法解析設計器宣稱支援的帳號陣列
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。解析器有帳號陣列分支，靜態確認。未以多帳號表單送單。
+
 - 嚴重度：中。性質：Vue 提示與 Java Resolver 契約不一致；尚未以多選欄位起單重現。
 - 預期：設計器對 `FORM_ACCOUNT_FIELD` 與 `FORM_ACCOUNT_FIELD_MANAGER` 共用「欄位值可為單一帳號或帳號陣列」提示；若允許主管模式選用多選欄位，Runtime 應逐筆取得指定人員的直屬主管，並依 `MAX_RESULTS` 去重截斷；若主管模式只接受單人，設計器及發布檢查應明確限制。
 - 實際：`formAccountField()` 將 List 視為多筆帳號處理；`formAccountFieldManager()` 卻沒有 List 分支，直接對整個陣列呼叫 `toString()`，再以類似 `[account1, account2]` 的字串查員工帳號，回傳 `NOT_FOUND`。發布檢查只確認欄位 key 存在，沒有拒絕多選欄位。
 - 證據：`ProcessDesignerForm.vue` 共用的表單選人設定與提示、`FmAssignmentResolverService.formAccountField()`／`formAccountFieldManager()`、`FmProcessDefLogicServiceImpl.validateFormAccountField()`。此項依程式與畫面靜態推論，現有資料未提供多選起單重現。
 
 ### BUG-100：建立下一版草稿會使已發布流程暫時無法起單
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。核對草稿主檔與已發布版本分開判斷，未部署新版本實測。
+
+**外部 API 已補修（2026-12-18）**。流程建立新版草稿後，查詢與範本授權仍依 PUBLISHED 版本處理。詳見第 24 單元。
 
 - 嚴重度：高。性質：流程版本與正式起單可用性；現有資料沒有草稿，尚未異動重現。
 - 預期：已發布流程建立下一版草稿後，舊的 Published 版本應繼續供申請中心選擇並起單，直到新版本發布或流程明確停用。編輯草稿不應中斷既有正式服務。
@@ -161,12 +205,16 @@
 
 ### BUG-101：發布起單政策只檢查允許規則數量，未重驗對象有效性
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。起單政策發布測試確認過期帳號被拒絕，ALL 仍通過。
+
 - 嚴重度：中。性質：Java 發布檢查與 Runtime 起單資格；現有起單政策均為 `ALL/Y`，無資料重現。
 - 預期：發布時若允許起單的 `ACCOUNT`、`ORG_UNIT` 或 `APPROVAL_GROUP` 對象已停用、過期或不再可用，應重新驗證；若所有允許規則都無法命中有效申請人，應阻擋發布或提示無人可起單。
 - 實際：`saveStartPolicies()` 在草稿儲存時檢查對象 ID，但帳號只查 ACTIVE 員工、部門只查同 Tenant ID；後續資料可能變更。`validateStartPoliciesForPublish()` 只要求政策非空且至少一筆 `allowStart='Y'`，不再查對象狀態或有效期間。因此唯一允許規則即使已指向失效對象，流程仍可通過發布；Runtime 會以有效申請人、任職及群組成員判斷，無人命中時拒絕起單。此項聚焦發布時重驗，與 BUG-092 的停用群組成員在 Runtime 仍可命中不同。
 - 證據：`FmProcessDefLogicServiceImpl.saveStartPolicies()`／`validateStartPoliciesForPublish()`、`FmProcessRuntimeLogicServiceImpl.activeApplicant()`／`authorizeStart()`、`FmProcessStartPolicyEvaluator`。MariaDB 先前唯讀查詢顯示現有 4 筆起單政策均為 `ALL/Y`；未異動資料測試失效對象。
 
 ### BUG-102：Fallback 與核決權限內部簽核群組未檢查派送方式一致
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。rejectsFallbackAndAuthorityGroupModeMismatch 通過。
 
 - 嚴重度：中。性質：Java 發布驗證遺漏；未建立不一致的測試流程重現。
 - 預期：只要 Task 的主要、Fallback 或核決權限內部 Resolver 可能解析到簽核群組，發布前都應比對該群組 `ASSIGNMENT_MODE` 與 Task Policy 的派送方式；不一致時阻擋發布。
@@ -175,12 +223,20 @@
 
 ### BUG-103：直屬主管與主管鏈 Resolver 未處理 ORG_HEAD／PARENT_HEAD 來源
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。FmManagerSourceResolverTest 確認本部門及上級正式主管解析，並排除本人另一任職。
+
+**指定主管儲存已補修（2026-12-18）**。測試重現間接指回同一員工的其他任職、延長已到期任職形成循環均未被攔截。現提交任職前沿 EXPLICIT 主管鏈依員工 ID 檢查共同有效期間，回到編輯中任職時使用新期間。各段沒有共同有效時間或僅在起訖邊界銜接時不誤擋。動態部門主管來源仍由解析器檢查，未模擬同時提交的競態。
+
+**已補修（2026-12-18）**。測試重現 EXPLICIT 及 PARENT_HEAD 將同一員工其他任職當作直屬主管，以及甲→乙→甲的另一任職仍回傳成功。直屬主管排除同員工，主管鏈及層級解析依員工 ID 偵測循環，遇到重複員工回傳 ERROR 並清空本次候選人。既有備援規則仍可執行。FmManagerSourceResolverTest、FmFormalHeadSelectionTest 通過，未實測 Flowable 派送。
+
 - 嚴重度：高。性質：Java Resolver 與員工任職契約不一致；現有資料符合觸發條件，但未執行實際任務指派重現。
 - 預期：任職設定 `MANAGER_SOURCE='ORG_HEAD'` 時，`DIRECT_MANAGER` 應依本部門有效正式主管解析；`PARENT_HEAD` 應依父部門主管解析。`MANAGER_CHAIN`、`NEXT_HIGHER_LEVEL_HEAD` 及 `TARGET_LEVEL_HEAD` 逐級查找時，也應依各任職的主管來源推進，而非只依顯式任職 ID。`FORM_ACCOUNT_FIELD_MANAGER` 對表單指定人員也應套用同一主管來源契約。
 - 實際：`FmEmployeeOrgAssignmentLogicServiceImpl.apply()` 對非 `EXPLICIT` 來源將 `DIRECT_MANAGER_ASSIGNMENT_ID` 設為 null。`FmAssignmentResolverService.directManager()` 看到此 ID 空白便直接 `NOT_FOUND`；`managerChain()`、`nextHigherLevelHead()`、`targetLevelHead()`／`upToLevelHead()` 也都只沿此 ID 查找，因此 `ORG_HEAD`／`PARENT_HEAD` 的自動主管來源在這些 Resolver 中失效。`FORM_ACCOUNT_FIELD_MANAGER` 最後也呼叫 `directManager()`，同受影響。`INITIATOR_ORG_HEAD` 是另一種直接查部門主管的 Resolver，不補足上述路徑。
 - 證據：`backend/doc/03-組織與簽核人規格.md` 的主管來源契約、`FmEmployeeOrgAssignmentLogicServiceImpl.apply()`、`FmAssignmentResolverService.directManager()`／`managerChain()`／`formAccountFieldManager()`／層級主管方法；`FmOrganizationHealthLogicServiceImpl.managerAssignment()` 已展示對 `ORG_HEAD`／`PARENT_HEAD` 的動態解析。MariaDB 唯讀查詢顯示 ACTIVE 任職中 `ORG_HEAD` 74 筆、`PARENT_HEAD` 35 筆，這 109 筆的 `DIRECT_MANAGER_ASSIGNMENT_ID` 均為 null；另有 `EXPLICIT` 31 筆、`NONE` 1 筆。已發布流程 ACTIVE 規則含 `DIRECT_MANAGER` 2 筆與 `FORM_ACCOUNT_FIELD_MANAGER` 1 筆；尚未觸發正式任務驗證失敗比例。
 
 ### BUG-104：切換流程版本會丟失未儲存 BPMN 圖，並保留未儲存節點設定
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。版本切換前有未儲存圖形與節點設定的確認提示。未實測瀏覽器。
 
 - 嚴重度：中。性質：Vue 草稿編輯狀態與資料一致性；未用瀏覽器操作重現。
 - 預期：草稿 BPMN 圖有未儲存變更時，切換版本應提示並讓設計者儲存或放棄；切回時圖與 Task 表單／政策／Resolver 設定應來自同一編輯狀態。
@@ -189,12 +245,16 @@
 
 ### BUG-105：停用流程可透過建立並發布新版本重新上架
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。inactiveProcessCannotCreateAnotherVersion 通過，發布路徑亦有狀態檢查。
+
 - 嚴重度：中。性質：流程主檔生命週期；現有流程主檔沒有 INACTIVE，未異動重現。
 - 預期：管理者明確停用流程後，建立草稿或發布版本不應無條件清除停用狀態；若允許恢復，應有明確重新啟用操作與權限、驗證流程。
 - 實際：`deactivate()` 將主檔設為 `INACTIVE`。`createVersion()` 沒有檢查主檔狀態，只要求目前無 Draft，建立新 Draft 後把主檔改為 `DRAFT`；`publishInTransaction()` 成功時又直接改為 `PUBLISHED`。即使停用時已有 Draft，也可直接發布。Vue 的「建立新版本」按鈕只判斷是否已有 Draft，未依主檔 `INACTIVE` 禁用。流程因此可透過版本操作重新進入申請中心與正式起單清單，繞過停用意圖。
 - 證據：`FmProcessDefLogicServiceImpl.deactivate()`／`createVersion()`／`publishInTransaction()`，`ProcessDesignerForm.vue` 的建立新版本與發布按鈕，`FmProcessRuntimeLogicServiceImpl.activeProcessDef()` 的主檔 `PUBLISHED` 篩選。此項依狀態轉換推論，未以停用流程實際操作驗證。
 
 ### BUG-106：分類停用後流程從申請中心消失，但直接起單 API 仍可使用
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。起單服務用 activeParameters 核對流程分類，靜態確認。
 
 - 嚴重度：中。性質：流程分類與 Runtime 可用性判斷不一致；現有分類均啟用，未異動重現。
 - 預期：若停用分類代表該分類流程不可供新申請使用，申請中心清單、起單頁載入、正式送單及流程發布都應套用一致的分類狀態檢查。
@@ -203,12 +263,18 @@
 
 ### BUG-107：職稱、職務及簽核層級發布檢查漏掉生效期間
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。核對職稱、職務及層級發布參照檢查，生效期間與層級可用性測試通過。
+
 - 嚴重度：中。性質：Java 發布驗證與 Runtime 解析條件不一致；尚未建立失效參照重現。
 - 預期：流程發布時引用 `TARGET_LEVEL_HEAD`、`ORG_TITLE`、`ORG_DUTY` 或核決權限內部對應目標，應確認參照主檔目前啟用且在生效期間，避免發布後必然解析不到目標。
 - 實際：`validateResolverReference()` 對這三類只用 `exists()` 查同 Tenant 且 `STATUS='ACTIVE'` 的主檔；`validateAuthorityTargets()` 的內部目標也相同，未檢查 `EFFECTIVE_FROM`／`EFFECTIVE_TO`。Runtime 的 `approvalLevelById()`、`orgTitle()`、`orgDuty()` 則會過濾有效期間。未生效或已過期但仍標為 ACTIVE 的參照可通過發布，執行時回 `NOT_FOUND`。
 - 證據：`FmProcessDefLogicServiceImpl.validateResolverReference()`／`validateAuthorityTargets()`／`activeOptionParameters()`／`exists()`；`FmAssignmentResolverService.approvalLevelById()`／`orgTitle()`／`orgDuty()`；三種主檔 Entity 都有有效期間欄位。此項不同於 BUG-085 的固定帳號員工期間與 BUG-087 的核決權限主檔期間。MariaDB 唯讀查詢顯示目前 ACTIVE 但未生效或已過期的職稱、職務、簽核層級、核決權限主檔均為 0 筆，尚無資料重現。
 
 ### BUG-133：流程發布只回報第一個驗證錯誤，沒有規格要求的完整驗證報告
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。發布驗證測試涵蓋多項錯誤彙整及啟用規則預覽，均通過。
+
+**已修正並通過定向測試（2026-12-18）**。多項缺陷測試重現原先僅回報首筆，原發布命令也只有 OID。現由後端鎖定草稿後，使用當次輸入的一組測試申請人及表單資料，逐條執行啟用規則的 Resolver Preview。缺少輸入、解析失敗或無候選人均阻擋部署。設計器會保留上次失敗報告，列出節點與規則序號。Groovy 編譯失敗時亦彙整可執行的獨立檢查。草稿必須先儲存成功，BPMN 或任務結構不合法時跳過相依檢查。單組樣本不代表所有條件分支均已覆蓋。後端 8 組共 60 項及前端正式建置通過，未實測瀏覽器與 MariaDB 發布。
 
 - 嚴重度：低。性質：流程發布診斷與使用者操作；未提交故意含多種錯誤的草稿重現。
 - 預期：`backend/doc/04-流程與表單規格.md` 第 145 行要求發布前以同一份 validation report 一次列出 BPMN、Form、Task Policy、Assignment Rule、核決權限、Resolver Preview 與 Gateway 條件錯誤，全部通過後才部署。
@@ -217,12 +283,16 @@
 
 ### BUG-134：Resolver Preview 將原始候選人標示為簽核人，未說明與實際派送的差異
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。設計器明示原始候選尚未套用自簽及重複簽核政策，靜態確認。
+
 - 嚴重度：低。性質：預覽結果語意與提示不清；未用自簽規則啟動實際流程重現。
 - 預期：簽核人解析預覽應反映已儲存的 Task Policy；若候選人等於申請人且自簽政策為 `SKIP_TO_NEXT`、`REQUIRE_ALTERNATE` 或 `INCIDENT`，應顯示實際派送結果或清楚標示預覽尚未套用政策。
 - 實際：`FmProcessDefLogicServiceImpl.resolverPreview()` 只載入該版本 ACTIVE Assignment Rule，對每筆直接呼叫 `FmAssignmentResolverService.resolve()`，回傳 Resolver 原始候選人；沒有載入 Task Policy。設計器畫面把候選人以 `RESOLVED` 顯示為「簽核人」。Runtime `FmTaskAssignmentListener.resolveAssignment()` 在相同 Resolver 結果後另執行 `applySelfApprovalPolicy()`；`SKIP_TO_NEXT`／`REQUIRE_ALTERNATE` 可移除申請人，`INCIDENT` 則會拋錯；`applyDuplicatePolicy()` 也可依同一流程先前已核准者移除候選人，但預覽命令沒有流程實例與歷史 Action。因而預覽可顯示成功，實際任務卻沒有該簽核人或進入異常。
 - 證據：`backend/app/src/main/java/org/qifu/fm/logic/impl/FmProcessDefLogicServiceImpl.java` 的 `resolverPreview()`；`backend/app/src/main/java/org/qifu/fm/flowable/FmTaskAssignmentListener.java` 的 `resolveAssignment()`／`applySelfApprovalPolicy()`／`applyDuplicatePolicy()`；`frontend-v-nx/pages/fm_prog004d0001/components/ProcessDesignerForm.vue` 的預覽表格。MariaDB 唯讀確認目前 Task Policy 已使用 SKIP_TO_NEXT 與 MERGE_CONSECUTIVE 等設定，但沒有同節點多條 ACTIVE Assignment Rule；此為靜態路徑對照，未實際啟動自簽或重複簽核流程。
 
 ### BUG-135：User Task 的 Flowable 派送與執行屬性未在發布時拒絕
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。拒絕 User Task 派送及執行屬性的 BPMN 測試通過。
 
 - 修正狀態：**已修正（2026-10-07；2026-10-10 複核）**。`assertElementWhitelist()` 現在呼叫 `validateUserTask()`，只接受無命名空間的 `id`、`name` 屬性。下方「實際」為修正前情況。
 
@@ -233,11 +303,15 @@
 
 ### BUG-136：Gateway 條件無空白時可繞過 AND／OR 混用限制
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。不同空白格式混用邏輯運算子的拒絕測試通過。
+
 - 嚴重度：中。性質：BPMN 條件式發布驗證；未手工部署混用條件重現執行結果。
 - 預期：若流程條件契約禁止同一個 Sequence Flow 表達式混用 `&&` 與 `||`，不應因運算子周圍的空白不同而改變發布結果，避免依預設優先序產生難以預期的分流。
 - 實際：`FmBpmnDesignValidator.CONDITION` 的正規式允許運算子前後 `\\s*`，所以 `${flowmintFormData.a==1&&flowmintFormData.b==2||flowmintFormData.c==3}` 符合受控格式；但 `validateGateway()` 的混用判斷只檢查字串是否同時含有精確的 `" && "` 與 `" || "`。無空白或只一個運算子帶空白時，混用表達式不被攔截，可進入 Flowable 部署。現有測試只涵蓋任意表達式、缺 Default Flow 及 Parallel Gateway 條件，未覆蓋混用空白變體。
 - 證據：`backend/app/src/main/java/org/qifu/fm/domain/workflow/FmBpmnDesignValidator.java` 的 `CONDITION` 與 `validateGateway()`；`backend/app/src/test/java/org/qifu/fm/domain/workflow/FmBpmnDesignValidatorTest.java`。此為字串規則靜態推論，未修改或部署流程。
 ### BUG-137：BPMN 說明或註解中的欄位字樣會被誤當成 Gateway 條件參照
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。忽略條件式以外欄位名稱的測試通過。
 
 - 嚴重度：低。性質：BPMN 發布驗證誤判；未提交含說明文字的草稿重現。
 - 預期：Gateway 欄位存在檢查只應解析實際 `conditionExpression` 中使用的 `flowmintFormData` 欄位；說明、註解、節點名稱或其他非條件文字不應改變發布結果。
@@ -245,11 +319,15 @@
 - 證據：`backend/app/src/main/java/org/qifu/fm/domain/workflow/FmBpmnDesignValidator.java` 的 `FIELD_REFERENCE`／`referencedFormFields()`／`ALLOWED_BPMN_ELEMENTS`；`backend/app/src/main/java/org/qifu/fm/logic/impl/FmProcessDefLogicServiceImpl.java` 的 `validateGatewayFormFieldsForPublish()`。此為靜態字串掃描路徑推論，未修改或發布流程。
 ### BUG-138：ALL／SEQUENTIAL 多人簽核解析失敗時不建立 Assignment Incident
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。多人預檢失敗後可重試進入 ALL 的引擎測試通過。歷史待修紀錄由後續修正取代。
+
 - 嚴重度：高。狀態：**已確認非誤判並修正（2026-10-09）**。性質：Flowable Multi-instance 派送失敗處理。
 - 預期：找不到簽核人或解析規則失效時，應保留可維運的未指派 Task 與 `OPEN` Assignment Incident；`README.md` 第 754～755 行明定此契約。
 - 實際：發布 Runtime BPMN 時，`ALL`／`SEQUENTIAL` User Task 設定 `MultiInstanceLoopCharacteristics.inputDataItem` 為 `${fmTaskAssignmentListener.multiInstanceAccounts(execution, '<taskKey>')}`。`multiInstanceAccounts()` 在解析 `ServiceException` 後直接拋 `FlowableException`，沒有呼叫 `FmAssignmentIncidentRecorder`。一般 `notify(DelegateTask)` 才有捕捉解析失敗、記錄 Incident 與將 Task 標記為未指派異常的邏輯；多人簽核的帳號清單在建立各 Task 前就需取得，失敗時無法進入該 Task Listener 路徑。因此起單或前一關核准交易可能直接失敗或回滾，而營運頁沒有對應的 Assignment Incident 供 Retry／Reassign。
 - 證據：`backend/app/src/main/java/org/qifu/fm/logic/impl/FmProcessDefLogicServiceImpl.java` 的 `runtimeBpmnXml()`；`backend/app/src/main/java/org/qifu/fm/flowable/FmTaskAssignmentListener.java` 的 `multiInstanceAccounts()`／`notify()`／`resolveAssignment()`；`README.md` 第 754～755 行。此為呼叫順序與例外路徑的靜態推論，未建立失敗資料或執行 Flowable 重現。
 ### BUG-139：循序多人簽核建立後重算簽核人，可能使後續 Task 無法指派
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。sequentialTaskUsesPreflightAssigneeAfterRulesChange 通過。
 
 - 修正狀態：**已修正（2026-10-10；程式路徑確認）**。新進入 ALL／SEQUENTIAL 節點的預檢保存帳號及候選人快照；Task 建立時使用該快照指派與記錄稽核，不再重新執行 Resolver。沒有候選人快照的舊部署流程仍沿用原解析路徑，避免升級後直接進入 Incident。原程式確實二次解析，且 `applyAssignment()` 會拒絕不在新結果中的既定簽核人，因此不是誤判。`FmMultiInstanceSavedAssignmentTest` 證實循序 Task 使用預檢帳號且不再呼叫 Resolver；後端編譯及既有 Multi-instance Incident 定向測試也通過。尚未以簽核期間變更群組／任職的資料執行端到端測試。下方「實際」描述修正前行為。
 
@@ -259,17 +337,23 @@
 - 證據：`FmProcessDefLogicServiceImpl.runtimeBpmnXml()` 設定 `inputDataItem` 與 `elementVariable`；`FmTaskAssignmentListener.multiInstanceAccounts()`、`notify()`、`resolveAssignment()`、`applyAssignment()`；`README.md` 第 513～514 行的 ALL／SEQUENTIAL 契約。靜態推論，尚未執行組織異動與循序 Flowable 測試。
 ### BUG-145：BPMN 設計驗證未檢查 Start 到 Task／End 的連通性
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。不連通及無法到達結束事件的任務拒絕測試通過。
+
 - 嚴重度：中。性質：流程圖發布前結構驗證；尚未對不連通流程執行 Flowable 部署或起單。
 - 預期：發布前應確認 Start Event、各必要 User Task 與 End Event 以 Sequence Flow 形成可執行路徑；`README.md` 第 62、211 行要求可完整連通且可到達 End Event 的流程圖。
 - 實際：`FmBpmnDesignValidator.validate()` 僅檢查元件白名單、Process 數量／ID 和 Gateway 條件，不走訪從 Start Event 可達的節點，也不檢查每個 User Task 是否有進出線。現有 `FmBpmnDesignValidatorTest` 的 `acceptsControlledGatewayConditions()` 範例中，Start、Gateway、User Task、End 彼此沒有任何從 Start 出發的連線，測試仍要求驗證通過。因此流程發布前的自有驗證可能接受孤立簽核節點；後續 Flowable 部署是否拒絕或起單是否跳過節點，仍須隔離環境確認。
 - 證據：`backend/app/src/main/java/org/qifu/fm/domain/workflow/FmBpmnDesignValidator.java` 的 `validate()`／`validateGateways()`；`backend/app/src/test/java/org/qifu/fm/domain/workflow/FmBpmnDesignValidatorTest.java` 的 `acceptsControlledGatewayConditions()`；`FmProcessDefLogicServiceImpl.publishInTransaction()` 的驗證順序。此為驗證器與既有測試的靜態比對，未部署流程。
 ### BUG-148：簽核群組成員優先序相同時，循序簽核順序不穩定
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。解析器在優先序相同時再依員工及群組成員識別碼排序。
+
 - 嚴重度：中。性質：Resolver 候選排序與 SEQUENTIAL 派送；未以同優先序群組執行流程。
 - 預期：`SEQUENTIAL` 逐一簽核應有可重現的成員順序；`README.md` 第 499、514 行要求多位候選人依明確順序產生，並依群組成員順序逐一簽核。
 - 實際：`FmApprovalGroupLogicServiceImpl.saveMember()` 未限制群組成員 `PRIORITY` 重複，未填時一律使用 100；`fm_approval_group_member` 也沒有群組與優先序的唯一鍵。`FmAssignmentResolverService.approvalGroup()` 查詢成員時只指定 `ORDER BY PRIORITY ASC`，同優先序成員的資料庫回傳順序不確定，再以該順序組成候選清單；`FmTaskAssignmentListener.multiInstanceAccounts()` 會把此清單交給 Flowable 的循序 Multi-instance。因此同一組成員可能在不同解析時得到不同簽核順序，`MAX_RESULTS` 截斷時也可能選到不同成員。
 - 證據：`FmApprovalGroupLogicServiceImpl.saveMember()`；`FmAssignmentResolverService.approvalGroup()`；`FmTaskAssignmentListener.multiInstanceAccounts()`；`backend/doc/flowmint.sql` 的 `fm_approval_group_member` 唯一鍵與 `PRIORITY` 預設；`README.md` 第 499、514 行。此為排序與資料模型的靜態推論，未建立同優先序群組或實際簽核。
 ### BUG-149：同優先序的有效部門主管可能被不穩定地選為簽核人
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。主管查詢與程式排序均有主管識別碼作為同順位排序依據。
 
 - 嚴重度：中。性質：部門主管 Resolver 排序；未以同優先序主管資料實際重現。
 - 預期：同一部門存在多位期間有效、優先序相同的主管時，Resolver 應有明確次排序鍵或拒絕模糊設定，讓相同輸入穩定選到同一位主管。
@@ -278,12 +362,16 @@
 
 ### BUG-178：Start Event 的 Flowable 執行屬性未在發布前檢查
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。rejectsStartEventExecutionAttributes 通過。
+
 - 嚴重度：中。性質：BPMN 發布與起單交易邊界；未以手工 XML 部署重現。
 - 預期：設計版只允許一般 Start Event；影響 Flowable 執行時機的擴充屬性應在發布前拒絕或由發布器明確重設，避免改變起單交易的流程進入時機。
 - 實際：`FmBpmnDesignValidator.assertElementWhitelist()` 對 BPMN 元件只檢查名稱，屬性檢查僅涵蓋 `serviceTask`。因此 `startEvent` 上的 `flowable:async="true"` 不會被自有驗證器攔截。`FmProcessDefLogicServiceImpl.runtimeBpmnXml()` 將設計 XML 轉成 Flowable model 後，只改寫 User Task 與 Service Task，沒有清除 Start Event 的非同步設定；手工提交的 XML 可能使起單後的流程進入非同步工作，而非一般同步起單路徑。此項針對 Start Event，與 BUG-135 的 User Task 派送／執行屬性不同。
 - 證據：`backend/app/src/main/java/org/qifu/fm/domain/workflow/FmBpmnDesignValidator.java` 的 `assertElementWhitelist()`；`backend/app/src/main/java/org/qifu/fm/logic/impl/FmProcessDefLogicServiceImpl.java` 的 `runtimeBpmnXml()`；`README.md` 第 62、73 行。Flowable converter 是否保留該屬性及起單後的實際時序仍須隔離部署驗證；目前只確認自有檢查與轉換程式未主動拒絕／清除。
 
 ### BUG-180：ORG_DUTY 候選人達上限時缺少固定排序
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。職務查詢按主要擔任、起日、擔任識別碼排序後套用人數限制。
 
 - 嚴重度：中。性質：Resolver 候選截斷與派送穩定性；未用多人擔任同一職務的資料重現。
 - 預期：指定部門職務有超過 `MAX_RESULTS` 位有效擔任者時，應依明確且穩定的排序選取候選人，使相同輸入得到相同簽核人。
@@ -292,12 +380,18 @@
 
 ### BUG-181：核決條件欄位缺值時，否定與數值比較處理不一致
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。缺值、明確 null 及 ANY 條件測試通過，歷史待決紀錄已更新。
+
+ **已修正並通過定向測試（2026-12-18）**。修改前測試重現 NE、NOT_IN 誤命中及四個數值比較拋出例外。缺少路徑或明確 null 一律視為單條件不命中，包含 EQ null。ANY 可繼續匹配其他條件。FmApprovalAuthorityConditionEvaluatorTest 共 16 項通過。既有流程再次解析時也會套用此行為，尚未實測完整派送。
+
 - 嚴重度：中。性質：核決權限條件判斷與簽核路由；未以缺值表單執行 Preview 或正式派送。
 - 預期：規則參照的欄位不存在或尚未填寫時，應有一致且明確的缺值語意；至少不應把缺值當成一般值命中否定條件，或讓單條數值條件的型別錯誤中斷整組核決規則與 Fallback。
 - 實際：`FmApprovalAuthorityConditionEvaluator.valueByPath()` 對缺失路徑回傳 `null`。`NE` 使用 `!equalsValue(null, expected)`，預期值非 null 時得到 `true`；`NOT_IN` 同樣會因陣列不含 null 得到 `true`。相反地，`GT`／`GTE`／`LT`／`LTE` 呼叫 `compareNumber()` 將 null 轉為 `"null"` 建立 `BigDecimal`，丟 `ServiceException`。`FmAssignmentResolverService.approvalAuthority()` 未逐條捕捉該例外，最外層 `resolve()` 也只在取得非 `RESOLVED` 結果時才進入 Fallback。因此可選欄位未填時，核決路由可能誤命中或整體解析失敗。現有單元測試只覆蓋有值的條件。
 - 證據：`backend/app/src/main/java/org/qifu/fm/domain/authority/FmApprovalAuthorityConditionEvaluator.java` 的 `valueByPath()`、`evaluate()`、`equalsValue()`、`compareNumber()`、`contains()`；`backend/app/src/main/java/org/qifu/fm/domain/resolver/FmAssignmentResolverService.java` 的 `approvalAuthority()`、`resolve()`；`FmApprovalAuthorityConditionEvaluatorTest.java`。規格列出受控比較運算子，但未定義缺值應為 false 或獨立狀態；本項聚焦目前同一缺值會產生互相矛盾的判斷與例外，具體期望語意需產品確認。
 
 ### BUG-182：核決權限編輯器將巢狀表單欄位存成最外層條件路徑
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。後端完整 Container 路徑比對測試通過。未操作瀏覽器儲存巢狀條件。
 
 - 嚴重度：中。性質：Vue 核決權限條件與 Runtime 表單資料路徑；未用巢狀表單執行 Preview。
 - 預期：Container、Columns、Table 等巢狀欄位應保存可從表單資料取值的完整路徑；無法用單一路徑表示的 Grid 列資料應明確限制或另外定義集合語意。
@@ -306,6 +400,8 @@
 
 ### BUG-183：核決條件切換到 IN／NOT_IN 時未轉換既有比較值
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。changeConditionOperator 以新運算子重新解析原值，靜態確認。
+
 - 嚴重度：低。性質：Vue 核決條件編輯與儲存；未在瀏覽器實際操作重現。
 - 預期：使用者從 `EQ` 等單值運算子切換為 `IN`／`NOT_IN` 時，編輯器應將既有比較值轉成清單或清楚要求重新輸入，讓畫面顯示與即將送出的 JSON 型別一致。
 - 實際：`ApprovalAuthorityConditionEditor.vue.changeConditionOperator()` 只改 `operator`，保留原本字串、數字或布林值；`displayValue()` 仍把它顯示在同一文字框，因此切換後不編輯比較值即可按儲存。`FmApprovalAuthorityConditionEvaluator.validateConfig()` 對 `IN`／`NOT_IN` 強制 `value` 為陣列，後端拒絕該規則。只有再次觸發文字框 `input`，`parseValue()` 才會把內容轉成陣列。從清單運算子切回單值運算子時也會保留陣列，但後端沒有對非清單運算子的型別作對應檢查；實際比較語意未驗證。
@@ -313,12 +409,16 @@
 
 ### BUG-184：IN／NOT_IN 數字清單由前端存成字串，與後端數值比對型別不符
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。matchesNumericFormValueAgainstEditorStringList 通過。
+
 - 嚴重度：中。性質：核決條件編輯與數值欄位路由；未以數值表單執行 Preview。
 - 預期：對數值欄位設定 `IN`／`NOT_IN` 時，編輯器輸入的數字清單應以數值保存，或後端明確把清單項目轉成數值再比較，使畫面上的 `100, 200` 與表單數值 100／200 具有一致語意。
 - 實際：`ApprovalAuthorityConditionEditor.vue.parseValue()` 對清單運算子只執行字串 `split()`、`trim()`，產生例如 `["100","200"]`；`FmApprovalAuthorityConditionEvaluator.contains()` 逐項呼叫 `equalsValue()`，當表單實際值是 `Number` 時，該分支直接呼叫文字節點的 `decimalValue()`。本機 Jackson 3.1.2／3.1.4 原始碼顯示 `StringNode` 沿用 `BaseJsonNode.decimalValue()`，該方法對非數值節點拋型別轉換例外；`equalsValue()` 捕捉後回傳 `false`。因此數值欄位用編輯器輸入的數字清單做 `IN` 會一直不命中，`NOT_IN` 則會一直命中。`validateConfig()` 只要求清單為陣列，沒有檢查項目型別。
 - 證據：`frontend-v-nx/components/fm/ApprovalAuthorityConditionEditor.vue` 的 `parseValue()`；`backend/app/src/main/java/org/qifu/fm/domain/authority/FmApprovalAuthorityConditionEvaluator.java` 的 `contains()`、`equalsValue()`、`validateConfig()`；本機 Maven 快取的 Jackson 3.1.2／3.1.4 `StringNode.java` 與 `BaseJsonNode.java` 原始碼。這與 BUG-183 切換運算子時未轉換既有值不同：此處即使重新輸入數字清單，前端仍輸出文字陣列。已確認函式分支，尚未執行端到端 Preview。
 
 ### BUG-185：核決數值比較允許文字比較值儲存，Runtime 才拋錯
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。rejectsTextValueForNumericComparisonBeforeRuntime 通過。
 
 - 嚴重度：中。性質：核決條件型別驗證與 Runtime 路由；未以文字比較值執行正式流程。
 - 預期：`GT`／`GTE`／`LT`／`LTE` 的預期值應在編輯或儲存時驗證為數字，避免已發布核決規則在執行時因無法比較而中止派送。

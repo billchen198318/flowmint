@@ -170,7 +170,7 @@ public class FmFormDefLogicServiceImpl implements IFmFormDefLogicService {
     @Transactional(readOnly = false, rollbackFor = Exception.class)
     public DefaultResult<FmFormDefView> saveDraft(FmFormVersionCommand command)
             throws ServiceException {
-        FmFormVersion version = draft(command.oid());
+        FmFormVersion version = draft(command.oid(), command.expectedContentSha256());
         assertFormActive(findDef(version.getTenantId(), version.getFormId()));
         JsonContent content = validateContent(
                 command.schemaContent(),
@@ -216,8 +216,9 @@ public class FmFormDefLogicServiceImpl implements IFmFormDefLogicService {
 
     @Override
     @Transactional(readOnly = false, rollbackFor = Exception.class)
-    public DefaultResult<FmFormDefView> publish(String versionOid) throws ServiceException {
-        FmFormVersion version = draft(versionOid);
+    public DefaultResult<FmFormDefView> publish(String versionOid, String expectedContentSha256)
+            throws ServiceException {
+        FmFormVersion version = draft(versionOid, expectedContentSha256);
         JsonContent content = validateContent(
                 version.getSchemaContent(),
                 version.getUiSchemaContent(),
@@ -321,7 +322,7 @@ public class FmFormDefLogicServiceImpl implements IFmFormDefLogicService {
         }
     }
 
-    private FmFormVersion draft(String oid) throws ServiceException {
+    private FmFormVersion draft(String oid, String expectedContentSha256) throws ServiceException {
         FmFormVersion version = formVersionMapper.selectForUpdate(oid);
         if (version == null) {
             throw new ServiceException(BaseSystemMessage.dataNoExist());
@@ -329,6 +330,10 @@ public class FmFormDefLogicServiceImpl implements IFmFormDefLogicService {
         tenantAccessGuard.requireAccess(version.getTenantId());
         if (!"DRAFT".equals(version.getVersionStatus())) {
             throw new ServiceException("已發布或已退役版本不可修改");
+        }
+        if (StringUtils.isBlank(expectedContentSha256)
+                || !expectedContentSha256.equals(version.getContentSha256())) {
+            throw new ServiceException("表單草稿已被修改，請重新載入後再操作");
         }
         return version;
     }

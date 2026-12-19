@@ -88,7 +88,7 @@ public class FmOrganizationHealthLogicServiceImpl implements IFmOrganizationHeal
 		List<FmEmployeeOrgAssignment> assignments = assignmentService
 				.selectListByParams(active, "EMPLOYEE_ID,IS_PRIMARY", "ASC").getValue();
 		List<FmOrgUnitHead> heads = headService
-				.selectListByParams(active, "ORG_UNIT_ID,PRIORITY", "ASC").getValue();
+				.selectListByParams(active, "ORG_UNIT_ID,PRIORITY,ORG_UNIT_HEAD_ID", "ASC").getValue();
 		List<FmWorkflowDelegation> delegations = delegationService
 				.selectListByParams(active, "PRINCIPAL_ACCOUNT,EFFECTIVE_FROM", "ASC").getValue();
 		units = units.stream().filter(value -> effective(value.getEffectiveFrom(), value.getEffectiveTo(), now)).toList();
@@ -144,7 +144,7 @@ public class FmOrganizationHealthLogicServiceImpl implements IFmOrganizationHeal
 		return issues;
 	}
 
-	private List<FmOrganizationHealthIssueView> inspectManagers(List<FmOrgUnitView> units,
+	List<FmOrganizationHealthIssueView> inspectManagers(List<FmOrgUnitView> units,
 			List<FmEmployee> employees, List<FmEmployeeOrgAssignment> assignments,
 			List<FmOrgUnitHead> heads) {
 		Map<String, FmEmployeeOrgAssignment> byId = assignments.stream().collect(Collectors.toMap(
@@ -154,9 +154,8 @@ public class FmOrganizationHealthLogicServiceImpl implements IFmOrganizationHeal
 		Map<String, FmEmployee> employeesById = employees.stream().collect(Collectors.toMap(
 				FmEmployee::getEmployeeId, Function.identity(), (left, right) -> left));
 		Set<String> activeEmployeeIds = employeesById.keySet();
-		Map<String, String> headByUnit = heads.stream().filter(value -> "HEAD".equals(value.getHeadType()))
-				.collect(Collectors.toMap(FmOrgUnitHead::getOrgUnitId, FmOrgUnitHead::getEmployeeId,
-						(left, right) -> left));
+		Map<String, List<FmEmployeeOrgAssignment>> headsByUnit =
+				formalHeadAssignments(assignments, heads, activeEmployeeIds);
 		List<FmOrganizationHealthIssueView> issues = new ArrayList<>();
 		Map<String, String> assignmentLabels = assignments.stream().collect(Collectors.toMap(
 				FmEmployeeOrgAssignment::getEmployeeOrgAssignmentId,
@@ -168,7 +167,8 @@ public class FmOrganizationHealthLogicServiceImpl implements IFmOrganizationHeal
 								"同時存在多筆主要任職", employeeId,
 								employeeLabel(employeesById.get(employeeId), employeeId),
 								"目前有 " + values.size() + " 筆有效主要任職。", "主管鏈起點不唯一。",
-								"主要任職部門：" + values.stream().map(assignmentLabels::get)
+								"主要任職部門：" + values.stream()
+										.map(value -> assignmentLabels.get(value.getEmployeeOrgAssignmentId()))
 										.collect(Collectors.joining("、")), "保留一筆正確的主要任職。",
 								"FM_PROG002D0001", List.of()));
 					}
@@ -176,7 +176,7 @@ public class FmOrganizationHealthLogicServiceImpl implements IFmOrganizationHeal
 		Map<String, String> managerByAssignment = new HashMap<>();
 		for (FmEmployeeOrgAssignment assignment : assignments) {
 			String managerAssignmentId = managerAssignment(
-					assignment, assignments, byId, unitsById, headByUnit, activeEmployeeIds);
+					assignment, byId, unitsById, headsByUnit, activeEmployeeIds);
 			String employeeLabel = assignmentLabel(assignment, employeesById, unitsById);
 			String unitLabel = unitsById.containsKey(assignment.getOrgUnitId())
 					? label(unitsById.get(assignment.getOrgUnitId())) : "未知部門";
@@ -191,22 +191,24 @@ public class FmOrganizationHealthLogicServiceImpl implements IFmOrganizationHeal
 						managerRecommendation(assignment.getManagerSource()),
 						"FM_PROG002D0001", List.of()));
 			} else if (managerAssignmentId != null) {
-				managerByAssignment.put(assignment.getEmployeeOrgAssignmentId(), managerAssignmentId);
-				if (assignment.getEmployeeOrgAssignmentId().equals(managerAssignmentId)) {
+				if (assignment.getEmployeeId().equals(byId.get(managerAssignmentId).getEmployeeId())) {
+					String managerLabel = assignmentLabels.get(managerAssignmentId);
 					issues.add(issue("MANAGER", "DIRECT_MANAGER_SELF", "ERROR", "直屬主管為本人",
 							assignment.getEmployeeOrgAssignmentId(), employeeLabel,
 							"任職將自己解析為直屬主管。", "主管鏈無法向上推進。",
-							"任職與直屬主管皆為：「" + employeeLabel + "」。", "改設其他有效主管。",
-							"FM_PROG002D0001", List.of(employeeLabel)));
+							employeeLabel + " → " + managerLabel, "改設其他有效主管。",
+							"FM_PROG002D0001", List.of(employeeLabel, managerLabel)));
+				} else {
+					managerByAssignment.put(assignment.getEmployeeOrgAssignmentId(), managerAssignmentId);
 				}
 			}
 		}
-		issues.addAll(cycleIssues(managerByAssignment, assignmentLabels, "MANAGER",
+		issues.addAll(cycleIssues(managerByAssignment, assignmentLabels, id -> byId.get(id).getEmployeeId(), "MANAGER",
 				"DIRECT_MANAGER_CYCLE", "主管鏈形成循環", "FM_PROG002D0001"));
 		return issues;
 	}
 
-	private List<FmOrganizationHealthIssueView> inspectOrganization(List<FmOrgUnitView> units) {
+	List<FmOrganizationHealthIssueView> inspectOrganization(List<FmOrgUnitView> units) {
 		Map<String, FmOrgUnitView> byId = units.stream().collect(Collectors.toMap(
 				FmOrgUnitView::getOrgUnitId, Function.identity(), (left, right) -> left));
 		Map<String, String> unitLabels = units.stream().collect(Collectors.toMap(
@@ -237,7 +239,7 @@ public class FmOrganizationHealthLogicServiceImpl implements IFmOrganizationHeal
 				}
 			}
 		}
-		issues.addAll(cycleIssues(parents, unitLabels, "ORGANIZATION", "ORG_TREE_CYCLE",
+		issues.addAll(cycleIssues(parents, unitLabels, Function.identity(), "ORGANIZATION", "ORG_TREE_CYCLE",
 				"組織樹形成循環", "FM_PROG002D0002"));
 		return issues;
 	}
@@ -343,20 +345,22 @@ public class FmOrganizationHealthLogicServiceImpl implements IFmOrganizationHeal
 	}
 
 	private List<FmOrganizationHealthIssueView> cycleIssues(Map<String, String> edges,
-			Map<String, String> labels, String section, String code, String title, String programId) {
+			Map<String, String> labels, Function<String, String> identity,
+			String section, String code, String title, String programId) {
 		List<FmOrganizationHealthIssueView> issues = new ArrayList<>();
 		Set<String> reported = new HashSet<>();
 		for (String start : edges.keySet()) {
 			List<String> path = new ArrayList<>();
 			Map<String, Integer> positions = new HashMap<>();
 			String current = start;
-			while (current != null && !positions.containsKey(current)) {
-				positions.put(current, path.size());
+			// Follow exact assignment links, but detect a repeated employee across assignments.
+			while (current != null && !positions.containsKey(identity.apply(current))) {
+				positions.put(identity.apply(current), path.size());
 				path.add(current);
 				current = edges.get(current);
 			}
 			if (current != null) {
-				List<String> cycle = new ArrayList<>(path.subList(positions.get(current), path.size()));
+				List<String> cycle = new ArrayList<>(path.subList(positions.get(identity.apply(current)), path.size()));
 				cycle.add(current);
 				String key = cycle.stream().distinct().sorted().collect(Collectors.joining("|"));
 				if (cycle.size() > 2 && reported.add(key)) {
@@ -372,9 +376,31 @@ public class FmOrganizationHealthLogicServiceImpl implements IFmOrganizationHeal
 		return issues;
 	}
 
-	private String managerAssignment(FmEmployeeOrgAssignment value,
-			List<FmEmployeeOrgAssignment> assignments, Map<String, FmEmployeeOrgAssignment> byId,
-			Map<String, FmOrgUnitView> unitsById, Map<String, String> headByUnit,
+	private Map<String, List<FmEmployeeOrgAssignment>> formalHeadAssignments(
+			List<FmEmployeeOrgAssignment> assignments, List<FmOrgUnitHead> heads, Set<String> activeEmployeeIds) {
+		record UnitEmployee(String unitId, String employeeId) {}
+		Map<UnitEmployee, FmEmployeeOrgAssignment> firstAssignment = new HashMap<>();
+		for (FmEmployeeOrgAssignment item : assignments) {
+			if (activeEmployeeIds.contains(item.getEmployeeId())) {
+				firstAssignment.merge(new UnitEmployee(item.getOrgUnitId(), item.getEmployeeId()), item,
+						(left, right) -> left.getEmployeeOrgAssignmentId()
+								.compareTo(right.getEmployeeOrgAssignmentId()) <= 0 ? left : right);
+			}
+		}
+		Map<String, List<FmEmployeeOrgAssignment>> result = new HashMap<>();
+		for (FmOrgUnitHead head : heads) {
+			if ("HEAD".equals(head.getHeadType())) {
+				var assignment = firstAssignment.get(new UnitEmployee(head.getOrgUnitId(), head.getEmployeeId()));
+				if (assignment != null) {
+					result.computeIfAbsent(head.getOrgUnitId(), ignored -> new ArrayList<>()).add(assignment);
+				}
+			}
+		}
+		return result;
+	}
+
+	private String managerAssignment(FmEmployeeOrgAssignment value, Map<String, FmEmployeeOrgAssignment> byId,
+			Map<String, FmOrgUnitView> unitsById, Map<String, List<FmEmployeeOrgAssignment>> headsByUnit,
 			Set<String> activeEmployeeIds) {
 		if ("EXPLICIT".equals(value.getManagerSource())) {
 			FmEmployeeOrgAssignment manager = byId.get(value.getDirectManagerAssignmentId());
@@ -388,12 +414,14 @@ public class FmOrganizationHealthLogicServiceImpl implements IFmOrganizationHeal
 				FmOrgUnitView unit = unitsById.get(value.getOrgUnitId());
 				managerUnitId = unit == null ? null : unit.getParentOrgUnitId();
 			}
-			String employeeId = headByUnit.get(managerUnitId);
-			String finalManagerUnitId = managerUnitId;
-			return assignments.stream().filter(item -> activeEmployeeIds.contains(item.getEmployeeId())
-					&& item.getEmployeeId().equals(employeeId)
-					&& item.getOrgUnitId().equals(finalManagerUnitId)).map(
-						FmEmployeeOrgAssignment::getEmployeeOrgAssignmentId).findFirst().orElse(null);
+			String self = null;
+			for (var candidate : headsByUnit.getOrDefault(managerUnitId, List.of())) {
+				if (!candidate.getEmployeeId().equals(value.getEmployeeId())) {
+					return candidate.getEmployeeOrgAssignmentId();
+				}
+				self = candidate.getEmployeeOrgAssignmentId();
+			}
+			return self;
 		}
 		return null;
 	}

@@ -76,6 +76,10 @@ public class FmApprovalAuthorityConditionEvaluator {
             throw new ServiceException("核決權限條件項目不正確");
         }
         Object actual = valueByPath(variables, field);
+        // A missing operand cannot satisfy a condition, including NE and NOT_IN.
+        if (actual == null) {
+            return false;
+        }
         return switch (operator) {
             case "EQ" -> equalsValue(actual, expected);
             case "NE" -> !equalsValue(actual, expected);
@@ -101,9 +105,6 @@ public class FmApprovalAuthorityConditionEvaluator {
     }
 
     private boolean equalsValue(Object actual, JsonNode expected) {
-        if (actual == null) {
-            return expected.isNull();
-        }
         if (actual instanceof Number) {
             try {
                 if (!expected.isNumber() && !expected.isString()) {

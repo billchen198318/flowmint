@@ -6,6 +6,8 @@
 
 ### BUG-021：營運報表與流程監控未限制非管理員的 Tenant membership
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。營運角色不得讀取其他租戶監控或報表的測試通過。
+
 - 嚴重度：高。性質：Java 跨 Tenant 資料查詢；與 BUG-020 同類型，但由另一個服務獨立實作。
 - 預期：非系統管理員即使擁有全域 `FLOWMINT_OPERATIONS` 角色，仍應只看到其有資料授權的 Tenant 報表及流程明細。
 - 實際：`FmProcessMonitorLogicServiceImpl.report()`、`load()` 等入口只執行 `requireOperator()`；它只檢查全域角色，不檢查操作人的 Tenant membership。請求中的 Tenant ID 直接用作查詢條件，因此持有營運角色的非管理員可查其他 Tenant 的報表、表單快照與簽核歷程。

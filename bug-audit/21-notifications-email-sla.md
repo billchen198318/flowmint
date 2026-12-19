@@ -10,12 +10,16 @@
 
 ### BUG-146：多人簽核的每個 Task 通知整組人員，包含目前無權處理者
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。多人任務只通知當前受派人，候選任務通知當前候選人的測試通過。
+
 - 嚴重度：中。性質：多人簽核通知收件人；未實際建立 ALL／SEQUENTIAL Task 或寄送通知。
 - 預期：Task 指派通知只送給該 Task 的目前 assignee 或 candidate；`README.md` 第 777 行明定此契約。`SEQUENTIAL` 模式應在輪到各成員時通知該成員，不應把某一人的 Task 通知其他成員。
 - 實際：`FmTaskAssignmentListener.notify()` 對 `ALL`／`SEQUENTIAL` 先由 `applyAssignment()` 將當前 `flowmintAssignee` 設為該 Task 的單一 assignee，接著卻把 `resolveAssignment()` 回傳的整組 `accounts` 傳給 `notificationPublisher.taskAssigned()`。後者逐一為每個帳號建立站內通知並排入 Email Outbox，通知的 Task ID 仍是當前單一 assignee 的 Task。因此平行多人簽核的每個 Task 都會通知整組成員；循序簽核亦會提前通知尚未輪到的人，且可能通知已完成該節點簽核的人。收件者可能看到自己沒有權限處理的 Task 通知。
 - 證據：`backend/app/src/main/java/org/qifu/fm/flowable/FmTaskAssignmentListener.java` 的 `notify()`／`applyAssignment()`；`backend/app/src/main/java/org/qifu/fm/domain/notification/FmNotificationPublisher.java` 的 `taskAssigned()`；`README.md` 第 513～514、777 行。此為靜態呼叫路徑推論，未建立流程實例或寄送郵件。
 
 ### BUG-147：提前提醒設為 0 小時時永遠不會產生即將到期通知
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。零小時提醒的設定拒絕測試通過。
 
 - 狀態：已修正（2026-10-09）。後端政策驗證與設計器均拒絕 0 小時；提醒可留空以只接收逾時通知。既有已發布的 0 小時政策仍依原有逾時通知行為運作，更新政策時須改為空值或至少 1 小時。
 
@@ -26,6 +30,8 @@
 
 ### BUG-153：SLA 掃描分頁期間任務完成，可能跳過後續到期任務
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。前頁任務消失後仍能掃描後續到期任務，無偏移量分頁測試通過。
+
 - 狀態：已修正（2026-10-09）。SLA 掃描改依到期時間前進，每次從下一個時間游標取首頁；頁尾同到期時間的 Task 以等值查詢補齊。已核對 Flowable 8 的 `taskDueAfter` 為嚴格大於、`taskDueDate` 為等值，定向測試通過；尚未用 500 筆以上真實 Flowable Task 並發驗收。
 
 - 嚴重度：中。性質：Java 排程分頁競態；需要超過 500 筆符合條件的 Task 並在掃描中改變查詢結果，目前尚無資料重現。
@@ -34,6 +40,8 @@
 - 證據：`backend/app/src/main/java/org/qifu/fm/domain/notification/FmTaskDeadlineNotificationJob.java` 的 `notifyDeadlines()` 與 `notifyTask()`；排程以 `fixedDelay = 300000` 執行。這是 live 查詢加 offset 分頁的條件推論，尚未做並發或大資料量測試。
 
 ### BUG-026：跨月後上月待寄 Email 不再被寄送排程選取
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。排程 SQL 另納入對應 PENDING 通知的郵件，不受當月前綴限制。未跨月實寄。
 
 - 狀態：已修正（2026-10-09）。寄送查詢保留當月一般郵件範圍，並納入任一月份仍為 PENDING 且已到重試時間的 FlowMint Email 通知。
 

@@ -1,5 +1,42 @@
 # FlowMint 功能單元 Bug 盤查
 
+## 2026-12-19 逐項覆核進度
+
+- **27 個單元共 185／185 筆已完成本輪覆核**。核對 BUG-001 至 BUG-185，每個編號均有一筆指定識別 GPT-6.3-Astra 的覆核紀錄。覆核包含程式碼檢查、既有測試與部分模擬，不代表每筆均已重現或已部署。
+- 第 04 至 11 單元 38 筆，第 12 單元 42 筆，第 13 單元 30 筆，第 14 至 27 單元 54 筆。執行 backend/app 的 org.qifu.fm 下所有 *Test.java，177 組 649 項通過，無失敗、錯誤或略過。測試數含前面單元的重跑。未連線現場 MariaDB、操作瀏覽器或驗證正式部署。
+- [第 12 單元 BUG-094](bug-audit/12-workflow-design-resolver.md) 保留待決。發布目前要求每張任務表單都有 Gateway 引用的欄位，尚需確認是否應僅驗證起單表單。BUG-097 維持誤判結論。
+- [第 23 單元 BUG-036](bug-audit/23-ai-provider.md) 已有遷移腳本，仍須核實現場套用狀態。既有部署待辦繼續追蹤。
+
+- 本輪指定識別為 GPT-6.3-Astra。[第 01 單元](bug-audit/01-identity-tenant-boundary.md) 已覆核 7 筆，累計 7／185。BUG-001、040、041 有定向測試或模擬，BUG-037、038、039、051 完成靜態覆核。各項保留實測限制。
+- [第 02 單元](bug-audit/02-tenant-membership.md) 9 筆與[第 03 單元](bug-audit/03-employees-employment.md) 5 筆已覆核，累計 21／185。補強全域帳號啟停測試，後端 8 組 25 項通過，未連線 MariaDB 或操作瀏覽器。
+
+## 2026-12-19 修正進度
+
+- **2026-12-19 [BUG-053](bug-audit/03-employees-employment.md) 邊界已修正**。任職生效當下停用會將原截止日改為生效時間，違反 CK_FM_EOA_DATE。deactivatingAtStartPreservesScheduledEnd 已重現。改用共用期間判斷，保留原截止日並停用。後端 8 組 33 項測試通過，未連線 MariaDB。
+
+- **已修正**。[BUG-061](bug-audit/05-approval-levels.md)、[BUG-068](bug-audit/07-department-managers.md)、[BUG-072](bug-audit/08-department-duties.md)、[BUG-080](bug-audit/10-approval-groups.md) 涵蓋簽核層級、部門主管、職務與擔任人、簽核群組成員。停用與生效同一毫秒時只停用，避免起訖時間相等。原判斷在固定時間測試中重現失敗。修正後含 FmDeactivationPeriodTest 在內的後端 7 組 22 項測試通過，未連線 MariaDB。
+
+## 2026-12-18 修正進度
+
+- **組織健檢已補修**。[第 09 單元 BUG-076 及相關健檢](bug-audit/09-organization-health.md) 補正跨任職自我主管、主管循環、有效主管遞補及重複主要任職的部門證據。修改前測試重現四項問題。修改後後端 41 組定向測試共 189 項通過，無略過。未連線 MariaDB 或操作瀏覽器。
+
+- **主管任職已補修**。[第 03 單元 BUG-004](bug-audit/03-employees-employment.md) 增加主管員工有效期及任職期間交集檢查。[第 12 單元 BUG-103](bug-audit/12-workflow-design-resolver.md) 補上指定主管鏈儲存前循環檢查。後端 39 組定向測試共 179 項通過，無略過。未執行 MariaDB 併發寫入或瀏覽器驗證。
+
+- **主管解析已補修**。[第 07 單元 BUG-067](bug-audit/07-department-managers.md) 排除無有效部門任職的主管，並更正 BUG-008 的備援紀錄。[第 12 單元 BUG-103](bug-audit/12-workflow-design-resolver.md) 排除本人其他任職並攔截跨任職的主管鏈循環。修改前重現 5 個失敗情境，修改後後端 37 組 168 項通過，無略過。未連接 MariaDB 或實際部署派送。
+
+- **已修正**。[第 13 單元 BUG-109](bug-audit/13-form-design-attachments.md) 補齊外部 API 的舊版表單綁定處理。[第 24 單元](bug-audit/24-external-api.md) 修正外部拋單省略申請人時未預設為發起人的問題。修改前以測試重現，修改後後端 32 組 154 項通過，無略過。未執行 MariaDB／HTTP 整合測試。
+
+- **外部 API 補修已完成**。[第 24 單元](bug-audit/24-external-api.md) 複核 BUG-100、108、143、140／159 的外部入口，重現並修正新版草稿遮蔽發布版、表單用途誤標及版本退役後無法重送的問題。後端定向測試 32 組 149 項通過，無略過。未執行 MariaDB／HTTP 整合測試。
+
+- **併發補修已完成**。[第 12 單元 BUG-013、091](bug-audit/12-workflow-design-resolver.md) 在發布時核對草稿鎖版本。[第 13 單元 BUG-110](bug-audit/13-form-design-attachments.md) 儲存及發布時核對表單內容雜湊。前後端須同步更新，詳見 [API 規格](backend/doc/08-API規格.md)。
+- **補驗**。第 02 單元曾記錄的待辦重送契約測試已修正。後端 20 組 123 項通過，無略過，前端正式建置通過。版本衝突以模擬服務驗證，未實測雙瀏覽器及 MariaDB 併發交易。
+
+依 27 個單元的既有複核紀錄，未找到尚待程式修正的嚴重或高等級項目。既有部署待辦仍須追蹤。本次處理[第 12 單元](bug-audit/12-workflow-design-resolver.md)。
+
+- 中等級 BUG-181 已修正。核決條件缺值及明確 null 均不命中，避免否定比較誤派或數值比較中斷解析。
+- 低等級 BUG-133 已修正。發布時由後端使用設計器輸入的一組申請人及表單資料逐條預覽啟用規則，彙整可獨立執行的驗證錯誤。任何規則解析失敗或候選人為空均阻擋部署。
+- 修改前兩項皆以測試重現。修改後後端 8 組定向測試共 60 項通過，前端 npm run build 通過，未執行 MariaDB 與瀏覽器端到端測試。
+
 ## 2026-10-10 接手紀錄
 
 - **已完成**：複核 BUG-090／135 的現行修正並在第 12 單元補標狀態；修正 BUG-139 的循序多人簽核二次解析，保存預檢候選人快照，並讓缺少新快照變數的舊部署流程沿用原路徑；複核 BUG-170 已修正並在第 25 單元補標狀態。

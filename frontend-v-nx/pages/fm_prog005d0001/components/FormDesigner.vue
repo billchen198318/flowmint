@@ -448,6 +448,7 @@ const save = async () => {
       selectedVersion.value?.versionStatus === "DRAFT"
         ? {
             oid: selectedVersion.value.oid,
+            expectedContentSha256: selectedVersion.value.contentSha256,
             schemaContent: selectedVersion.value.schemaContent,
             uiSchemaContent: selectedVersion.value.uiSchemaContent,
             customScriptContent:
@@ -513,8 +514,10 @@ const publish = async () => {
   }
   showLoading();
   try {
+    const oid = selectedVersion.value.oid;
     let response = await post("/version/save-draft", {
-      oid: selectedVersion.value.oid,
+      oid,
+      expectedContentSha256: selectedVersion.value.contentSha256,
       schemaContent: selectedVersion.value.schemaContent,
       uiSchemaContent: selectedVersion.value.uiSchemaContent,
       customScriptContent: selectedVersion.value.customScriptContent || "",
@@ -523,9 +526,20 @@ const publish = async () => {
       showResponse(response);
       return;
     }
+    if (selectedVersion.value?.oid !== oid) return;
+    const savedVersion = response.data?.value?.versions?.find(
+      (version: any) => version.oid === oid,
+    );
+    if (!savedVersion?.contentSha256) {
+      toast.warning("無法確認表單草稿版本，請重新載入後再發布");
+      return;
+    }
+    selectedVersion.value.contentSha256 = savedVersion.contentSha256;
     response = await post("/version/publish", {
-      oid: selectedVersion.value.oid,
+      oid,
+      expectedContentSha256: savedVersion.contentSha256,
     });
+    if (selectedVersion.value?.oid !== oid) return;
     if (showResponse(response)) apply(response.data.value);
   } finally {
     hideLoading();

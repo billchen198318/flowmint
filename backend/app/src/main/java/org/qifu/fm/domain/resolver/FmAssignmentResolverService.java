@@ -355,10 +355,14 @@ public class FmAssignmentResolverService implements IFmAssignmentResolverService
         }
         FmEmployeeOrgAssignment manager = assignment;
         Set<String> visited = new HashSet<>();
-        while (visited.add(manager.getEmployeeOrgAssignmentId())) {
+        visited.add(assignment.getEmployeeId());
+        while (true) {
             manager = managerAssignment(rule.getTenantId(), manager);
             if (manager == null) {
                 break;
+            }
+            if (!visited.add(manager.getEmployeeId())) {
+                return managerCycle(rule);
             }
             FmOrgApprovalLevel managerLevel = approvalLevel(rule.getTenantId(), manager);
             if (managerLevel != null
@@ -389,7 +393,10 @@ public class FmAssignmentResolverService implements IFmAssignmentResolverService
         }
         FmEmployeeOrgAssignment manager = assignment;
         Set<String> visited = new HashSet<>();
-        while (visited.add(manager.getEmployeeOrgAssignmentId())) {
+        while (manager != null) {
+            if (!visited.add(manager.getEmployeeId())) {
+                return managerCycle(rule);
+            }
             FmOrgApprovalLevel managerLevel = approvalLevel(rule.getTenantId(), manager);
             if (managerLevel != null
                     && levelMatches(matchMode, targetLevel, managerLevel)
@@ -399,9 +406,6 @@ public class FmAssignmentResolverService implements IFmAssignmentResolverService
                                 + targetLevel.getLevelName() + "」");
             }
             manager = managerAssignment(rule.getTenantId(), manager);
-            if (manager == null) {
-                break;
-            }
         }
         return result(rule, "NOT_FOUND", "主管鏈中找不到符合 " + matchMode
                 + " 的指定或更高簽核層級", List.of());
@@ -413,8 +417,12 @@ public class FmAssignmentResolverService implements IFmAssignmentResolverService
             FmOrgApprovalLevel targetLevel) throws ServiceException {
         Map<String, FmResolverCandidateView> candidates = new LinkedHashMap<>();
         Set<String> visited = new HashSet<>();
+        visited.add(assignment.getEmployeeId());
         FmEmployeeOrgAssignment manager = managerAssignment(rule.getTenantId(), assignment);
-        while (manager != null && visited.add(manager.getEmployeeOrgAssignmentId())) {
+        while (manager != null) {
+            if (!visited.add(manager.getEmployeeId())) {
+                return managerCycle(rule);
+            }
             FmOrgApprovalLevel managerLevel = approvalLevel(rule.getTenantId(), manager);
             if (managerLevel != null) {
                 int candidateCountBefore = candidates.size();
@@ -734,17 +742,24 @@ public class FmAssignmentResolverService implements IFmAssignmentResolverService
         return result(rule, "ERROR", "組織階層存在循環，無法解析最高層主管", List.of());
     }
 
+    private FmResolverPreviewView managerCycle(FmTaskAssignmentRule rule) {
+        return result(rule, "ERROR", "直屬主管鏈出現重複員工，請檢查主管配置", List.of());
+    }
+
     private FmResolverPreviewView managerChain(
             FmTaskAssignmentRule rule,
             FmEmployeeOrgAssignment assignment) throws ServiceException {
         Map<String, FmResolverCandidateView> candidates = new LinkedHashMap<>();
         Set<String> visited = new HashSet<>();
         FmEmployeeOrgAssignment current = assignment;
-        while (visited.add(current.getEmployeeOrgAssignmentId())
-                && candidates.size() < rule.getMaxResults()) {
+        visited.add(assignment.getEmployeeId());
+        while (candidates.size() < rule.getMaxResults()) {
             current = managerAssignment(rule.getTenantId(), current);
             if (current == null) {
                 break;
+            }
+            if (!visited.add(current.getEmployeeId())) {
+                return managerCycle(rule);
             }
             addEmployeeCandidate(rule.getTenantId(), current.getEmployeeId(), candidates);
         }
@@ -811,7 +826,8 @@ public class FmAssignmentResolverService implements IFmAssignmentResolverService
                 .toList();
         for (FmOrgUnitHead head : heads) {
             if (headTypeOrder(head.getHeadType()) < 3
-                    && activeEmployeeById(tenantId, head.getEmployeeId()) != null) {
+                    && activeEmployeeById(tenantId, head.getEmployeeId()) != null
+                    && effectiveUnitAssignment(tenantId, orgUnitId, head.getEmployeeId()) != null) {
                 return head;
             }
         }
@@ -827,11 +843,17 @@ public class FmAssignmentResolverService implements IFmAssignmentResolverService
         };
     }
 
-    static FmOrgUnitHead firstEffectiveFormalHead(List<FmOrgUnitHead> heads, Date now) {
-        return heads.stream()
-                .filter(head -> "HEAD".equals(head.getHeadType()) && "ACTIVE".equals(head.getStatus()))
-                .filter(head -> (head.getEffectiveFrom() == null || !head.getEffectiveFrom().after(now))
-                        && (head.getEffectiveTo() == null || head.getEffectiveTo().after(now)))
+    private FmEmployeeOrgAssignment effectiveUnitAssignment(
+            String tenantId, String orgUnitId, String employeeId) throws ServiceException {
+        if (StringUtils.isAnyBlank(orgUnitId, employeeId)) {
+            return null;
+        }
+        Map<String, Object> parameters = activeParameters(tenantId);
+        parameters.put("orgUnitId", orgUnitId);
+        parameters.put("employeeId", employeeId);
+        return assignmentService.selectListByParams(parameters, "EMPLOYEE_ORG_ASSIGNMENT_ID", "ASC")
+                .getValue().stream()
+                .filter(value -> isEffective(value.getEffectiveFrom(), value.getEffectiveTo()))
                 .findFirst().orElse(null);
     }
 
@@ -931,7 +953,8 @@ public class FmAssignmentResolverService implements IFmAssignmentResolverService
         if ("EXPLICIT".equals(source) || StringUtils.isBlank(source)) {
             FmEmployeeOrgAssignment manager = assignmentByBusinessId(
                     tenantId, assignment.getDirectManagerAssignmentId());
-            return manager != null && !manager.getEmployeeOrgAssignmentId()
+            return manager != null && !manager.getEmployeeId().equals(assignment.getEmployeeId())
+                    && !manager.getEmployeeOrgAssignmentId()
                     .equals(assignment.getEmployeeOrgAssignmentId()) ? manager : null;
         }
         if (!"ORG_HEAD".equals(source) && !"PARENT_HEAD".equals(source)) {
@@ -950,20 +973,15 @@ public class FmAssignmentResolverService implements IFmAssignmentResolverService
         for (FmOrgUnitHead head : orgUnitHeadService.selectListByParams(
                 headParameters, "PRIORITY,ORG_UNIT_HEAD_ID", "ASC").getValue()) {
             if (!"HEAD".equals(head.getHeadType())
+                    || head.getEmployeeId().equals(assignment.getEmployeeId())
                     || !isEffective(head.getEffectiveFrom(), head.getEffectiveTo())
                     || activeEmployeeById(tenantId, head.getEmployeeId()) == null) {
                 continue;
             }
-            Map<String, Object> managerParameters = activeParameters(tenantId);
-            managerParameters.put("orgUnitId", managerUnitId);
-            managerParameters.put("employeeId", head.getEmployeeId());
-            for (FmEmployeeOrgAssignment manager : assignmentService.selectListByParams(
-                    managerParameters, "EMPLOYEE_ORG_ASSIGNMENT_ID", "ASC").getValue()) {
-                if (isEffective(manager.getEffectiveFrom(), manager.getEffectiveTo())
-                        && !manager.getEmployeeOrgAssignmentId().equals(
-                                assignment.getEmployeeOrgAssignmentId())) {
-                    return manager;
-                }
+            FmEmployeeOrgAssignment manager = effectiveUnitAssignment(
+                    tenantId, managerUnitId, head.getEmployeeId());
+            if (manager != null) {
+                return manager;
             }
         }
         return null;

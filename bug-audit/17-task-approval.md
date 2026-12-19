@@ -6,6 +6,8 @@
 
 ### BUG-019：已停用員工若 membership 仍有效，可能繼續處理原待辦
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。currentActorEligibilityRequiresActiveEmployee 通過。
+
 - 嚴重度：高。性質：Java Runtime 授權；目前流程實例與簽核動作皆為 0 筆，無現成資料可重現。
 - 預期：`README.md`「員工與任職管理」要求起單、轉派、加簽、代理與管理員 Reassign 執行時重新驗證員工及 membership；待辦核決也應拒絕已停用或逾期的員工。
 - 實際：`FmTaskRuntimeLogicServiceImpl.action()` 以 `currentAccount()` 取得操作人；該方法只查 `fm_tenant_account` 的啟用狀態與有效期間，不查操作人的 `fm_employee.STATUS` 或有效期間。`authorizedTask()` 核對 Flowable 指派關係，但若待辦是在員工停用前指派，已停用員工仍可能完成核准、駁回等動作。相同服務的 `transfer()` 對轉派**目標**呼叫 `activeEmployee()`，可見目標端有員工驗證，而操作人端沒有。
@@ -16,6 +18,8 @@
 - `FmTaskRuntimeCompletionTest` 驗證員工查詢限制 ACTIVE 且缺少有效員工時拒絕；目標測試通過。尚未以停用員工的 Flowable 待辦執行 HTTP 驗收。
 
 ### BUG-150：REJECT／RETURN 可夾帶 formData 改寫表單內容
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。rejectAndReturnCannotUpdateFormData 通過。
 
 - 嚴重度：高。性質：Java Task Action API 的動作與表單更新契約不一致；目前沒有流程實例，屬程式碼推論，未用實際 API 重現。
 - 預期：`README.md` 規定表單 `beforeSubmit` 用於正式起單、`APPROVE`、`RESUBMIT`，不在 `REJECT`／`RETURN` 執行；任務畫面也只在 `APPROVE`／`RESUBMIT` 送出表單資料。駁回或退回應只記錄動作及理由，不接受同一請求改寫申請內容。

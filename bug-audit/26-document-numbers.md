@@ -10,6 +10,8 @@
 
 ### BUG-157：流水號按月或年重設時，格式未包含對應日期仍可通過規則驗證
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。重設週期缺少日期符號時，在分配序號前拒絕的測試通過。
+
 - 嚴重度：中。性質：Java 編號規則驗證／MariaDB 唯一性；配置邊界的靜態推論，未異動規則重現。
 - 預期：規則若使用 `MONTH` 或 `YEAR` 週期重設流水號，產生的可讀單號應能區分週期；不具備此條件的格式應在配置或取號前被拒絕，避免次期送單碰到既有單號。
 - 實際：`FmDocumentNumberService.periodKey()` 依 Tenant 時區為 `MONTH` 產生 `yyyyMM`、為 `YEAR` 產生 `yyyy`，新週期建立新的序列並從 1 開始；`validateRule()` 只檢查格式含 `{SEQ}`，不要求 `MONTH` 格式含 `{YYYY}` 和 `{MM}`，也不要求 `YEAR` 格式含 `{YYYY}`。例如 `MONTH` 搭配 `{PREFIX}-{TENANT}-{SEQ}`，次月第一筆會產生與上月第一筆相同單號；`fm_form_data` 與 `fm_process_instance` 的 `(TENANT_ID,DOCUMENT_NUMBER)` 唯一鍵會拒絕插入，造成送單失敗。格式設定需要透過資料配置或 migration 引入，目前未見一般使用者管理入口。
@@ -22,6 +24,8 @@
 2026-10-04 本輪另核對 Rule／Sequence Service 與 Mapper 的選取、鎖定、首次建立及條件遞增入口，並搜尋一般管理 Controller／Vue，未找到單據編號規則的使用者維護入口；目前規則來自資料配置。起單成功頁、申請詳情及待辦詳情以 `documentNumber` 顯示並保留 `businessKey` 作技術識別；仍需完整核對預設四套 Form／Process 綁定及跨週期實際送單。上述檢查未產生另一項獨立缺陷，26 單元維持部分盤查。
 
 ### BUG-158：直接送單可把自填的顯示用 documentNumber 存入表單資料
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。頂層及巢狀 documentNumber 拒絕提交的測試通過。
 
 - 嚴重度：中。性質：Java 起單 API／系統欄位資料完整性；靜態推論，尚未直接送單重現。
 - 預期：`documentNumber` 只能由後端規則服務產生並存在正式單號欄位，Renderer 可顯示但不得接受使用者提供或寫入一般 `submission.data`；直接 API 請求應與前端送單得到相同保護。

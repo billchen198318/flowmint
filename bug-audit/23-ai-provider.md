@@ -6,6 +6,8 @@
 
 ### BUG-154：強制重新分析缺少冷卻時間與每日額度限制
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。強制重算冷卻期、重算每日額度及操作人每日額度測試通過。
+
 - 狀態：已修正（2026-10-09）。分析建立前於同一交易鎖定 Tenant，檢查每人、Task、Tenant 的每分鐘與每日額度、強制刷新冷卻及專屬每日額度；額度保留與 Generation 產生及新增分析紀錄在同一交易。預設值見部署設定文件。已通過額度與冷卻時間定向測試；尚未在真實 MariaDB 多節點併發下驗收。
 
 - 嚴重度：中。性質：AI Provider 呼叫費用與濫用控制；目前無 Provider 設定及分析紀錄，屬程式碼推論。
@@ -14,6 +16,8 @@
 - 證據：`backend/app/src/main/java/org/qifu/fm/logic/impl/FmAiTaskRuntimeLogicServiceImpl.java` 的 `analyze()`、`startWithRetry()`；`backend/doc/29-AI簽核解說精靈規劃.md` 第 7、12、15.4 節。尚未在真實 Provider 上重現費用影響。
 
 ### BUG-027：AI Access Ledger 寫入失敗時，分析與快取讀取仍可成功
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。點擊稽核寫入失敗時拒絕分析的測試通過。未實測快取命中時的資料庫故障。
 
 - 狀態：已修正（2026-10-09）。稽核寫入失敗會中止快取回傳或分析；START 寫入失敗時將新分析標為失敗且不呼叫 Provider，成功分析須先記錄 SUCCEEDED 才完成狀態。
 
@@ -24,6 +28,8 @@
 
 ### BUG-028：Container 內的表單欄位不會正確進入 AI 分析 Context
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。Container 巢狀讀取及未宣告欄位排除測試通過。
+
 - 狀態：已修正（2026-10-09）。Container 子元件改以該 Container key 下的資料提取，並保留完整欄位路徑。
 
 - 嚴重度：中。性質：Java 表單資料轉換；目前沒有正式表單資料可重現 AI 請求。
@@ -32,6 +38,8 @@
 - 證據：`backend/app/src/main/java/org/qifu/fm/domain/ai/FmAiContextBuilder.java` 的 `collectComponents()`、`collectNested()`；`backend/app/src/test/java/org/qifu/fm/domain/runtime/FmFormSubmissionValidatorTest.java` 的 Container 巢狀資料契約；`FmAiContentHashService.java`。MariaDB 唯讀查詢顯示 AI 分析 0 筆、表單資料 0 筆，未做寫入重現。
 
 ### BUG-029：OpenAI 預設 Base URL 與分析端點不符，正確端點又無法通過連線測試
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。預設網址建立 Responses 端點及連線測試授權標頭檢查通過，未呼叫外部服務。
 
 - 狀態：已修正（2026-10-09）。分析端由 `/v1` 組成 `/v1/responses`；連線測試對既有 `/v1/responses` 設定還原 `/v1/models`，兩種已儲存格式均可使用。
 
@@ -42,6 +50,8 @@
 
 ### BUG-030：不同 AI Provider 的分析可能共用同一 Content Hash 快取
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。Provider 設定變更會改變內容雜湊的測試通過。
+
 - 狀態：已修正（2026-10-09）。Content Hash 納入 Provider Code、Type 與 Model ID，跨 Provider 或模型的分析不再共用快取鍵。
 
 - 嚴重度：高。性質：Java 快取鍵與 MariaDB 查詢；目前 AI Provider 與分析資料 0 筆，尚無現成跨 Provider 重現案例。
@@ -50,6 +60,8 @@
 - 證據：`backend/app/src/main/java/org/qifu/fm/domain/ai/FmAiContentHashService.java` 的 `hash()`；`FmAiTaskRuntimeLogicServiceImpl.java` 的 `analyze()`；`backend/app/src/main/resources/org/qifu/fm/mapper/FmAiAnalysisMapper.xml` 的 `findLatestSucceeded`；Provider 建立時 `CONFIG_VERSION=1`。MariaDB 唯讀查詢顯示相關三表目前皆無資料，未修改資料重現。
 
 ### BUG-031：DataGrid／EditGrid 原始列資料可能把隱藏欄位送往 AI Provider
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。Grid 僅納入已宣告可見欄位的測試通過。
 
 - 狀態：已修正（2026-10-09）。逐列僅依 Schema 的可見欄位提取，未宣告、hidden 與 password 欄位不進入 AI Context。
 
@@ -60,6 +72,8 @@
 
 ### BUG-032：簽核歷程超過 50 筆後，最新意見不會進入 AI Context 與快取鍵
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。historyKeepsMostRecentFiftyActions 通過。
+
 - 狀態：已修正（2026-10-09）。歷程改取依原順序排列的最近 50 筆，新增意見會改變 Context 與快取鍵。
 
 - 嚴重度：中。性質：Java 歷程截取與快取；目前 Task Action 0 筆，無法用現有資料重現超過 50 筆的情境。
@@ -68,6 +82,8 @@
 - 證據：`backend/app/src/main/java/org/qifu/fm/logic/impl/FmTaskRuntimeLogicServiceImpl.java` 的 `actionHistory()`；`backend/app/src/main/java/org/qifu/fm/domain/ai/FmAiContextBuilder.java` 的 `build()`；`FmAiContentHashService.java` 的 `hash()`。MariaDB 唯讀查詢顯示 `fm_task_action` 0 筆，未建立重現資料。
 
 ### BUG-033：部分 AI Provider 回應大小限制在完整讀入後才檢查，OpenAI 無上限
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。三類 Provider 用 readNBytes 限制讀取至上限加一後檢查，未對外送出超大回應測試。
 
 - 狀態：已修正（2026-10-09）。OpenAI 與 Gemini 改以 InputStream 讀取，超過 1 MiB 即停止並拒絕回應。
 
@@ -78,6 +94,8 @@
 
 ### BUG-034：切換 AI Provider 後仍顯示上一個 Provider 的分析結果
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。任務頁監看 selectedAiProviderCode 並比對請求時的 Provider，未操作瀏覽器。
+
 - 狀態：已修正（2026-10-09）。切換 Provider 時清除舊結果，忽略前一 Provider 的遲到回應，並在結果上顯示實際 Provider Code 與 Model ID。
 
 - 嚴重度：低。性質：Vue 畫面狀態；目前 Provider 0 筆，沒有現成資料可做瀏覽器重現。
@@ -87,6 +105,8 @@
 
 ### BUG-035：AI 結果驗證器保留未宣告欄位，可能儲存並回傳額外模型輸出
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。ignoresUnknownFieldsAtEveryLevel 通過。
+
 - 狀態：已修正（2026-10-09）。驗證後只建立契約允許的頂層、建議及風險欄位，未知欄位不再保存或回傳。
 
 - 嚴重度：中。性質：Java 回應契約與資料保護；目前 AI 分析 0 筆，未用真實 Provider 回應重現。
@@ -95,6 +115,8 @@
 - 證據：`backend/app/src/main/java/org/qifu/fm/domain/ai/FmAiStructuredResultValidator.java` 的 `validate()`；`FmGroqProviderClient.java` 的非 strict 設定；`FmChatCompletionsProviderClient.java` 的 `parseResponse()`；`FmAiTaskRuntimeLogicServiceImpl.java` 的結果儲存。MariaDB 唯讀查詢顯示 `fm_ai_analysis` 0 筆，未呼叫 Provider。
 
 ### BUG-036：AI Access 紀錄的 Analysis ID 缺少規格要求的外鍵約束
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。新建庫與遷移腳本均有租戶及分析識別碼複合外鍵。現場資料庫套用狀態未驗證，保留部署待辦。
 
 - 狀態：已修正於新建庫 schema 與既有庫遷移腳本（2026-10-09）。新增 Tenant／Analysis ID 複合外鍵，NULL Analysis ID 保持可用；既有 MariaDB 須先檢查孤兒紀錄並執行 `backend/doc/migrations/2026-10-09-ai-analysis-access-fk.sql`，尚未在現場資料庫套用。
 

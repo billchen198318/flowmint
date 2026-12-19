@@ -4,6 +4,10 @@
 
 ### BUG-140：相同冪等鍵重送先驗證目前狀態，可能無法回傳原起單結果
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。submitAs 在租戶狀態檢查後先呼叫 existingSubmission，再讀目前流程版本，靜態確認。
+
+**外部 API 已補修（2026-12-18）**。外部拋單成功後原版本退役，相同請求仍可回放。詳見第 24 單元 BUG-159。
+
 - 嚴重度：中。性質：正式起單冪等回應；未實際執行狀態變更後的重送。
 - 預期：同一 Tenant、冪等鍵及相同請求內容的重送應回傳原流程結果；`README.md` 第 685～686 行及 `backend/doc/08-API規格.md` 第 122 行均載明此契約。
 - 實際：`FmProcessRuntimeLogicServiceImpl.submit()` 在查詢 `existingSubmission()` 前，先執行目前已發布流程／表單版本、表單 Schema、有效申請人、Tenant membership、代理權及起單政策檢查。原請求成功後，若表單版本退役、流程暫無 PUBLISHED 版本、申請人停用或授權改變，完全相同的重送會在讀取原結果之前被拒絕。原流程已建立且 `existingSubmission()` 可依冪等鍵找到，但無法履行相同請求回傳原結果的契約。
@@ -14,6 +18,8 @@
 - `FmProcessRuntimeIdempotencyTest` 驗證在沒有目前發布版本或授權服務可用時仍能回放既有結果，並拒絕不同流程版本；與 `FmExternalSubmitTransactionTest` 一起通過。未執行 MariaDB／HTTP 狀態變更後重送。
 
 ### BUG-141：不同流程共用表單與冪等鍵時，可能回傳前一流程的起單結果
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。replayRequiresSameProcessDefinition 通過。
 
 - 嚴重度：高。性質：正式起單冪等請求比對；尚未以兩個共用表單的流程實際重現。
 - 預期：同一冪等鍵若改為送到另一個 `processDefId`，應視為不同請求而拒絕；`README.md` 第 685～686 行及 `backend/doc/08-API規格.md` 第 122 行要求相同 key、不同內容不得回傳舊結果。
@@ -26,6 +32,8 @@
 
 ### BUG-142：起單冪等比對忽略附件 Session，可能把不同附件請求視為相同
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。維持原過時判定。附件 ID 與 Session 檔案、欄位一致性測試通過，未實測更換 Session 後重送。
+
 - 嚴重度：中。性質：正式起單冪等請求與附件綁定；目前正式附件及表單資料皆為 0 筆，未實際重現。
 - 預期：同一冪等鍵若帶不同 `uploadSessionId`，且兩個 Session 的附件集合不同，應判定為不同送單請求並拒絕，避免讓使用者以為新附件已綁定。相同 key、不同內容拒絕的契約見 `README.md` 第 685～686 行與 `backend/doc/08-API規格.md` 第 122 行。
 - 實際：`FmProcessRuntimeLogicServiceImpl.submit()` 對首次請求使用 `uploadSessionId` 呼叫 `FmAttachmentBindingService.bind()`，該服務會把 Session 內所有暫存檔正式綁定；但重送時 `existingSubmission().sameRequest` 只比較表單 JSON 等欄位，沒有比對或記錄原 `uploadSessionId`／附件集合。若表單 JSON 相同，而新 Session 另有未列在表單 JSON 的暫存檔，重送會直接回傳原流程結果，新 Session 的檔案不會綁定，也沒有請求內容衝突訊息。BUG-115 記錄的是首次送單時附件 Session 與表單欄位未核對；本項記錄冪等重送時附件 Session 被忽略。
@@ -36,6 +44,10 @@
 - 補充 `FmAttachmentBindingServiceTest` 的額外檔案案例，並與 `FmProcessRuntimeIdempotencyTest` 一起通過。未執行實際附件上傳與 HTTP 重送；本項不再修改 Runtime。
 
 ### BUG-143：後續 User Task 表單被當成起單表單並可直接送出
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。多表單流程起單邊界測試通過，外部提交也有拒絕僅供任務表單的測試。
+
+**外部 API 已補修（2026-12-18）**。流程表單查詢沿用起單表單選取規則，待辦專用表單只標 USER_TASK。詳見第 24 單元。
 
 - 嚴重度：高。性質：流程表單綁定與正式起單；現有已發布流程各只使用一種表單，未用多表單流程實際重現。
 - 預期：申請中心只應提供業務定義為「起單用表單」的版本；後續簽核或補件 Task 的表單不能僅因綁定同一流程就成為起單選項。`backend/doc/25-Workspace與申請中心重構規劃.md` 第 313 行限定表單切換於多個起單用表單。
@@ -57,6 +69,8 @@
 
 ### BUG-144：起單頁載入後發布新版流程，送單可能無提示地改用新版
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。rejectsProcessVersionChangedAfterStartPageLoaded 通過。
+
 - 嚴重度：中。性質：起單頁與流程版本一致性；未實際進行頁面停留期間的發布與送單。
 - 預期：使用者依載入時顯示的流程版本填單，送出時若已切換流程版本，系統應確認原版本仍可使用，或明確要求重新載入並檢視新版設定，避免將申請送進未檢視的新核決路徑。
 - 實際：`loadStart()` 回傳當時的 `versionNo` 與表單；起單頁送出的 `FmProcessSubmitCommand` 只有 `processDefId`、表單 ID／版本及資料，沒有流程版本或預期版本欄位。`submitAs()` 再呼叫 `publishedProcessVersion()` 取當下最新的 PUBLISHED 版本。若頁面載入 v1 後發布 v2，且 v2 仍綁同一張表單，`ensureFormBound()` 會通過，系統直接以 v2 Flowable Definition 與 v2 起單／簽核政策建立流程，前端沒有版本變更提示。這與 BUG-100 的建立草稿期間無法起單不同。
@@ -67,6 +81,8 @@
 - `FmProcessRuntimeIdempotencyTest` 的版本變更案例及 `FmExternalSubmitTransactionTest` 通過。尚未執行停留頁面期間發布新版的 HTTP／瀏覽器驗收。
 
 ### BUG-018：停用 Tenant 仍可能透過直接 API 起單
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。submitAs 在冪等回放和新起單前要求 requireActiveTenant，靜態確認。
 
 - 跨單元修正紀錄（2026-10-06）：與 02 單元 BUG-049 同一 Tenant 狀態根因。`FmProcessRuntimeLogicServiceImpl.validateTenantMembership()` 現在於 membership 檢查前要求 Tenant 為 `ACTIVE`，直接起單入口會經過此檢查；已編譯，尚未以停用 Tenant 執行 HTTP 情境。16 單元其餘條目尚未處理。
 
@@ -79,6 +95,8 @@
 - **BUG-018 既有修正仍有效**：確認 `validateTenantMembership()` 已拒絕停用 Tenant，原 BUG-018 描述對目前程式已過時。BUG-140 將既有結果回放提前後，可能繞過此邊界；現在 `submitAs()` 在冪等查詢前先要求 Tenant ACTIVE，之後新送單仍查 membership。`FmProcessRuntimeIdempotencyTest` 同時驗證 ACTIVE Tenant 回放及 INACTIVE Tenant 拒絕；未執行停用 Tenant 的 HTTP／MariaDB 整合情境。
 
 ### BUG-050：申請中心快速切換 Tenant 時，舊申請人清單可能覆蓋新 Tenant
+
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。useProcessStartCatalog 核對申請人與清單的請求序號及租戶，未操作雙租戶畫面。
 
 - 嚴重度：中。性質：Vue 非同步狀態競態；與 BUG-041 的工作台載入競態是不同頁面與不同資料流程。現有資料只有一個 Tenant，無法直接在瀏覽器重現。
 - 預期：申請中心選取 Tenant B 後，申請人選項與可發起流程必須只對應 B；Tenant A 的遲到請求不得更新 B 的畫面狀態。

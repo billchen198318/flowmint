@@ -8,6 +8,8 @@
 
 ### BUG-024：簽核參與者可透過我的申請明細 API 讀取非本人申請的完整表單
 
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。明細讀取核對發起人或表單所有人，流程圖另用 canViewDiagram，靜態確認。
+
 - 嚴重度：高。性質：Java 明細讀取授權；現有流程實例 0 筆，尚無資料可實際重現。
 - 預期：`README.md` 第 19 節規定「只有表單 Owner 或實際發起人可查看明細」。流程圖另外允許目前及歷史簽核參與者查看；兩種權限範圍不同。
 - 實際：`FmRequestTrackingLogicServiceImpl.load()` 使用 `canViewDiagram()` 授權。該方法除了 Owner 與發起人，也接受目前候選／受派簽核人，以及 `fm_task_action` 中曾有動作紀錄的帳號。通過後 `load()` 回傳完整表單內容、表單 schema 與 Custom JavaScript、所有 Action、不可變快照及平行加簽資料。簽核參與者即使不是 Owner 或發起人，也可直接呼叫 `/api/fm/requests/mine/load` 讀取這些明細；Vue 只顯示入口與否不能限制 API。
