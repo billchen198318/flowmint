@@ -116,9 +116,11 @@
 
 ### BUG-036：AI Access 紀錄的 Analysis ID 缺少規格要求的外鍵約束
 
-- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。新建庫與遷移腳本均有租戶及分析識別碼複合外鍵。現場資料庫套用狀態未驗證，保留部署待辦。
+- **2026-12-20 維運決策**：為保留 IT 直接調整、修復及清理資料的權限與彈性，本機 flowmint 暫不建立FK_FM_AI_ACCESS_ANALYSIS 外鍵，新建庫腳本仍含此外鍵。
 
-- 狀態：已修正於新建庫 schema 與既有庫遷移腳本（2026-10-09）。新增 Tenant／Analysis ID 複合外鍵，NULL Analysis ID 保持可用；既有 MariaDB 須先檢查孤兒紀錄並執行 `backend/doc/migrations/2026-10-09-ai-analysis-access-fk.sql`，尚未在現場資料庫套用。
+- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。新建庫與遷移腳本均有租戶及分析識別碼複合外鍵。本機決策見上方備註。
+
+- 狀態：已修正於新建庫 schema 與既有庫遷移腳本（2026-10-09）。新增 Tenant／Analysis ID 複合外鍵，NULL Analysis ID 保持可用；若日後啟用，須先檢查孤兒紀錄再執行 `backend/doc/migrations/2026-10-09-ai-analysis-access-fk.sql`，尚未在現場資料庫套用。
 
 - 嚴重度：低。性質：MariaDB 資料完整性；目前 Access 紀錄 0 筆，孤兒紀錄 0 筆，尚未發生可觀察的資料異常。
 - 預期：`backend/doc/29-AI簽核解說精靈規劃.md` 第 119 行規定 Access 紀錄以外鍵引用 `fm_ai_analysis`；`CLICK` 等尚無 Analysis ID 的紀錄可保持 `NULL`。

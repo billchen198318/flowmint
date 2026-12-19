@@ -5,7 +5,7 @@
 - **27 個單元共 185／185 筆已完成本輪覆核**。核對 BUG-001 至 BUG-185，每個編號均有一筆指定識別 GPT-6.3-Astra 的覆核紀錄。覆核包含程式碼檢查、既有測試與部分模擬，不代表每筆均已重現或已部署。
 - 第 04 至 11 單元 38 筆，第 12 單元 42 筆，第 13 單元 30 筆，第 14 至 27 單元 54 筆。執行 backend/app 的 org.qifu.fm 下所有 *Test.java，177 組 649 項通過，無失敗、錯誤或略過。測試數含前面單元的重跑。未連線現場 MariaDB、操作瀏覽器或驗證正式部署。
 - [第 12 單元 BUG-094](bug-audit/12-workflow-design-resolver.md) 保留待決。發布目前要求每張任務表單都有 Gateway 引用的欄位，尚需確認是否應僅驗證起單表單。BUG-097 維持誤判結論。
-- [第 23 單元 BUG-036](bug-audit/23-ai-provider.md) 已有遷移腳本，仍須核實現場套用狀態。既有部署待辦繼續追蹤。
+- [第 23 單元 BUG-036](bug-audit/23-ai-provider.md) 已有遷移腳本，2026-12-20 決定暫緩套用外鍵。
 
 - 本輪指定識別為 GPT-6.3-Astra。[第 01 單元](bug-audit/01-identity-tenant-boundary.md) 已覆核 7 筆，累計 7／185。BUG-001、040、041 有定向測試或模擬，BUG-037、038、039、051 完成靜態覆核。各項保留實測限制。
 - [第 02 單元](bug-audit/02-tenant-membership.md) 9 筆與[第 03 單元](bug-audit/03-employees-employment.md) 5 筆已覆核，累計 21／185。補強全域帳號啟停測試，後端 8 組 25 項通過，未連線 MariaDB 或操作瀏覽器。
@@ -42,7 +42,7 @@
 - **已完成**：複核 BUG-090／135 的現行修正並在第 12 單元補標狀態；修正 BUG-139 的循序多人簽核二次解析，保存預檢候選人快照，並讓缺少新快照變數的舊部署流程沿用原路徑；複核 BUG-170 已修正並在第 25 單元補標狀態。
 - **驗證**：`FmBpmnDesignValidatorTest` 18 項、`FmMultiInstanceIncidentEngineTest`、`FmMultiInstanceAssignmentFailureTest`、`FmMultiInstanceSavedAssignmentTest` 各 1 項通過；後端 `mvn -q -pl app -am '-DskipTests' compile` 及本輪 `git -c core.safecrlf=false diff --check` 通過。BUG-139 尚未以簽核期間組織異動做完整 Flowable／MariaDB 驗證。
 - **待決**：BUG-133 的發布驗證報告需要定義 Resolver Preview 測試輸入；BUG-181 需要定義欄位不存在或為 null 時的核決條件語意。已送出兩項選擇題，未收到答案前不修改這兩項。BUG-138 的舊「規格待決」敘述是歷史紀錄，已有後續修正與 Flowable H2 驗證。
-- **工作樹**：目前 `git status --short` 有 192 筆已追蹤修改或新增檔，包含前輪大量未提交修正；接手時保留全部既有變更，不重設。第 23 單元 BUG-036 及下方「部署待辦」列出的資料庫移轉尚未在現場套用。
+- **工作樹**：目前 `git status --short` 有 192 筆已追蹤修改或新增檔，包含前輪大量未提交修正；接手時保留全部既有變更，不重設。本機移轉進度見下方「部署待辦」。
 
 ## 2026-10-09 修正進度
 
@@ -55,7 +55,7 @@
 - 已確認並修正高嚴重度 BUG-138：ALL／SEQUENTIAL 節點前加入指派預檢與可重試的 Incident 等待任務，保留多人簽核集合與順序；Flowable H2 實測兩種模式的失敗、重試與任務建立均通過。新 BPMN 須重新發布才會生效；詳見[第 12 單元](bug-audit/12-workflow-design-resolver.md)。
 - 已確認並修正高嚴重度 BUG-151：Data Action Task 寫回表單後建立相同 revision 與內容的不可變快照；定向測試通過。詳見[第 25 單元](bug-audit/25-system-tasks.md)。
 - 高嚴重度 BUG-152 已確認非誤判並修正：發布時驗證 Response Mapping 目標屬於每個綁定表單 Schema，Runtime 寫回前再驗證完整資料與型別；定向測試通過。詳見[第 25 單元](bug-audit/25-system-tasks.md)。
-- 已修正低嚴重度 BUG-034：切換 AI Provider 後清除舊結果，並顯示結果來源。BUG-036 已補新建庫外鍵及既有庫遷移腳本，現場資料庫仍須套用；詳見[第 23 單元](bug-audit/23-ai-provider.md)。
+- 已修正低嚴重度 BUG-034：切換 AI Provider 後清除舊結果，並顯示結果來源。BUG-036 已補新建庫外鍵及既有庫遷移腳本，本機暫緩套用；詳見[第 23 單元](bug-audit/23-ai-provider.md)。
 
 - 已修正中嚴重度 BUG-147、BUG-026：新政策拒絕無法觸發的 0 小時提前提醒；跨月仍待寄的 FlowMint Email 可繼續重試。詳見[第 21 單元](bug-audit/21-notifications-email-sla.md)。
 - 已修正中嚴重度 BUG-153：SLA 掃描改用到期時間游標，避免任務完成造成 offset 分頁跳項；詳見[第 21 單元](bug-audit/21-notifications-email-sla.md)。
@@ -76,11 +76,12 @@
 - **下次從這裡開始（2026-10-10 複核）**：BUG-090、BUG-135 的修正已存在於現行驗證器，並已在第 12 單元條目標示；原先列為待修候選是接手資訊過期。BUG-138、BUG-143 也已修正。接續從各 `bug-audit/*.md` 的「修正狀態」或最新複核記錄盤點尚未完成的「嚴重」，再處理「高」；修改前須確認不是誤判。中、低嚴重度暫緩，勿依下方歷史快照跳過較高嚴重度。
 - **目前狀態與設計邊界**：BUG-138 在新發布 BPMN 的 ALL／SEQUENTIAL 節點前設置預檢與 Incident 等待任務，管理員修復規則後用 Retry 重跑預檢；Reassign 禁止將多人簽核縮成單人。Flowable 8.0.0 H2 引擎測試已驗證兩種模式的恢復路徑。既有已部署流程不會被回寫 BPMN，須重新發布新版本。BUG-143 採流程版本內 `fieldPolicy.startForm` 明確標記。細節見[第 12 單元](bug-audit/12-workflow-design-resolver.md)與[第 16 單元](bug-audit/16-workspace-requests.md)。
 - **2026-10-09 最新驗證**：BUG-138 的 `FmMultiInstanceIncidentEngineTest` 使用 H2 真正啟動 Flowable，覆蓋 ALL／SEQUENTIAL 的解析失敗、Incident 等待、修復規則後重試及原多人簽核任務建立；`FmMultiInstanceAssignmentFailureTest`、`FmMultiInstanceIncidentListenerTest`、`FmMultiInstanceIncidentRetryTest`、`FmProcessMultiInstanceBpmnTest` 一併通過。BUG-021、BUG-151／152、BUG-143 的目標測試及 BUG-143 前端 `npm run build` 先前通過。`git -c core.safecrlf=false diff --check` 通過。尚未執行整套測試、正式 Flowable／MariaDB 流程或雙 Tenant HTTP 驗收；引擎測試中的一般 Task 指派通知 Listener 使用測試替身，未涵蓋完整通知／稽核持久化。
-- **部署與工作樹**：本輪大量程式、測試與清單變更仍未提交，2026-10-09 `git status --short` 為 191 行；不可重設或覆蓋。BUG-138 的新預檢節點只會寫入重新發布的 BPMN，既有部署不會自動更新。第 23 單元 BUG-036 的既有庫外鍵遷移腳本 `backend/doc/migrations/2026-10-09-ai-analysis-access-fk.sql` 尚未在現場資料庫套用；第 27 單元 BUG-023 上線須提供至少 32 UTF-8 bytes 的 `QIFU_JWT_SECRET`。其他既有遷移仍見下方「部署待辦」，勿把程式修正等同現場已部署。
+- **部署與工作樹**：本輪大量程式、測試與清單變更仍未提交，2026-10-09 `git status --short` 為 191 行；不可重設或覆蓋。BUG-138 的新預檢節點只會寫入重新發布的 BPMN，既有部署不會自動更新。第 23 單元 BUG-036 的既有庫外鍵遷移腳本 `backend/doc/migrations/2026-10-09-ai-analysis-access-fk.sql` 已決定暫緩套用；第 27 單元 BUG-023 上線須提供至少 32 UTF-8 bytes 的 `QIFU_JWT_SECRET`。其他既有遷移仍見下方「部署待辦」，勿把程式修正等同現場已部署。
 - **接手操作**：先執行 `git status --short`，保留工作樹既有大量未提交修改；閱讀本節、[README.md](README.md)、`backend/doc/*.md` 中對應規格及目標單元檔。每項先查程式、資料模型與測試，再修正、跑目標測試、更新清單；不要從下方歷史接手快照重新開始。
 - **最近驗證**：BUG-024 後端 `mvn -q -pl app -am -DskipTests compile` 通過；BUG-025 的 `FmImmutableAuditServiceTest`、BUG-020 的 `FmIncidentOperationsTenantAccessTest`、BUG-146 的 `FmTaskAssignmentNotificationRecipientsTest` 各 2 項測試通過。BUG-160 的 `FmExternalApiProcessAllowlistTest` 與前端 `npm run build`、BUG-159 的 `FmExternalSubmitTransactionTest`、BUG-022 的 `FmExternalApiTenantStatusTest`、BUG-162／174／175 的 `FmExternalOrganizationPaginationTest`、`FmIpAllowlistMatcherTest`／`FmExternalApiManagementIpPolicyTest`、`FmExternalFormContractTest`、BUG-169～170 的 `FmDataActionTaskPublishValidatorTest`、BUG-017 的 `FmDataActionVersionIsolationTest` 先前也通過。`git -c core.safecrlf=false diff --check` 通過。尚未跑整套測試或真實多帳號／Flowable／Email 驗收。
 - **最近修復摘要**：第 18 單元 BUG-024 收緊「我的申請」明細為 Owner／實際發起人；第 19 單元 BUG-025 阻止快照與 Action 的 Service 更新／刪除，新增資料庫 trigger 移轉；第 20 單元 BUG-020 要求非系統管理員的營運角色具目標 Tenant 有效 membership；第 21 單元 BUG-146 使多人簽核的單一 Task 只通知目前 assignee。各項已在對應模組清單標示修正，實際資料端到端驗證限制見各單元檔。
-- **部署待辦**：既有 MariaDB 尚未執行 BUG-017 的 [`backend/doc/migrations/2026-10-08-data-action-version-config.sql`](backend/doc/migrations/2026-10-08-data-action-version-config.sql)、BUG-161 的 [`backend/doc/migrations/2026-10-08-external-api-auth-audit.sql`](backend/doc/migrations/2026-10-08-external-api-auth-audit.sql) 與 BUG-025 的 [`backend/doc/migrations/2026-10-08-immutable-workflow-audit.sql`](backend/doc/migrations/2026-10-08-immutable-workflow-audit.sql)。部署新程式前必須先執行移轉；BUG-017 舊版本已遺失的歷史設定無法回推，回填僅以目前主檔值建立基準。
+- **部署待辦（2026-12-20，本機 MariaDB `flowmint`）**：已用 MariaDB CLI 套用 [BUG-017](bug-audit/15-data-action.md) 和 [BUG-161](bug-audit/24-external-api.md)。49 筆版本均已依目前主檔回填有效 JSON，無法還原過去設定。API 存取紀錄的 TENANT_ID 和 CLIENT_ID 均已允許 NULL。
+- **暫緩套用**：為保留 IT 直接修復、調整及清理資料的權限與彈性，暫不建立 [BUG-025](bug-audit/19-audit-snapshots.md) 的四個 Trigger 或 [BUG-036](bug-audit/23-ai-provider.md) 的外鍵。已確認本機均未建立。保留 Service 層的更新與刪除限制。新建庫腳本 `flowmint.sql` 仍含該外鍵。
 - **第 24 單元 BUG-022、BUG-159～162、BUG-174～175 已複核並修正**：停用 Tenant 拒絕外部 API 認證；外部拋單與結果紀錄改為同一交易；流程白名單空值不再放行全部；認證拒絕補寫匿名安全稽核；外部組織清單修正極大頁碼；IP Allowlist 驗證位址與 CIDR；表單提交契約補上巢狀路徑、值型別及固定選項。BUG-175 所稱缺少系統欄位屬部分誤判，原本已有獨立 `systemFields`。目標測試通過，尚未執行外部 HTTP／MariaDB 故障注入驗證。詳見[第 24 單元修復複核](bug-audit/24-external-api.md)。
 - **第 26 單元 BUG-157／158 已複核並修正**：跨期重設的編號規則必須包含對應日期 token；直接與外部送單均經共用驗證器拒絕自填 `documentNumber`。`FmDocumentNumberServiceTest`、`FmFormSubmissionValidatorTest` 與 `FmExternalSubmitTransactionTest` 通過；尚未執行跨期或外部 HTTP 真實送單，詳見[第 26 單元修復複核](bug-audit/26-document-numbers.md)。
 - **第 16 單元 BUG-141 已複核並修正**：冪等重送須比對原流程 ID，避免共用表單的另一流程取得錯誤結果。`FmProcessRuntimeIdempotencyTest` 通過；未執行 HTTP／MariaDB 整合重送，詳見[第 16 單元修復複核](bug-audit/16-workspace-requests.md)。

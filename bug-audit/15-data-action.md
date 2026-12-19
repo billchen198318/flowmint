@@ -93,6 +93,6 @@
 
 ### 2026-10-08 BUG-017 修復複核
 - **BUG-017 已修正（部署須先執行資料庫移轉）**：複核確認更新草稿會覆寫執行時使用的主檔設定，並非誤判。草稿設定現在存於版本 `ACTION_CONFIG`，更新草稿只推進主檔 Lock Version；發布時才更新主檔，執行、Streaming 與 Metadata 依指定版本讀取設定快照。
-- 新建資料庫的 `flowmint.sql` 與既有資料庫移轉檔均加入欄位和基準資料回填。舊版本原始設定未留存，回填只能使用目前主檔值，無法還原既已發生的漂移。`FmDataActionVersionIsolationTest` 驗證草稿更新不改已發布主檔、指定版本執行使用快照，目標測試通過。移轉尚未在既有 MariaDB 執行。
+- 新建資料庫的 `flowmint.sql` 與既有資料庫移轉檔均加入欄位和基準資料回填。舊版本原始設定未留存，回填只能使用目前主檔值，無法還原既已發生的漂移。`FmDataActionVersionIsolationTest` 驗證草稿更新不改已發布主檔、指定版本執行使用快照，目標測試通過。2026-12-20 本機 flowmint 已套用，49 筆版本全部回填並通過 JSON_VALID 檢查。
 
 2026-10-04 續查 `FmDataActionExecutor` 的 Streaming、分頁、`ONCE`／`FOR_EACH`、Generated Key、Retry 與執行稽核，對照 `FmDataActionSqlValidator`、`FmDataActionParameterResolver`、Logic 發布驗證、`FmDataActionController` 及 Vue 的 Step 設定。確認 Streaming 僅接受單一 ACTIVE 的 `ONCE / SELECT_LIST` 且不重試；分頁參數由 Resolver 限制正整數，Executor 按 Step `maxRows` 限制 `pageSize`。本輪新增 BUG-166／167；分頁大量偏移的記憶體成本與 Streaming 中途失敗的 HTTP 表示仍待實測或進一步規格核對，未先列缺陷。第 15 單元仍為部分盤查。

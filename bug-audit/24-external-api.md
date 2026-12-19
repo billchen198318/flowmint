@@ -94,7 +94,7 @@
 
 ### 2026-10-08 BUG-161 修復複核
 - **BUG-161 已修正**：確認認證與 Key 使用紀錄失敗分支直接回 401，原本未寫存取稽核，並非誤判。Filter 現在於該分支寫入匿名認證失敗紀錄，包含來源 IP、請求識別碼、端點與 401；不保存原始 API Key。`fm_api_access_log` 的 Tenant／Client 欄位允許未知值，既有資料庫需執行 `backend/doc/migrations/2026-10-08-external-api-auth-audit.sql`。
-- `FmExternalApiAuthenticationAuditTest` 驗證失敗請求進入稽核路徑及匿名紀錄欄位，目標測試通過。尚未在既有 MariaDB 套用移轉或執行外部 HTTP 驗收。
+- `FmExternalApiAuthenticationAuditTest` 驗證失敗請求進入稽核路徑及匿名紀錄欄位，目標測試通過。2026-12-20 本機 flowmint 已套用，確認 TENANT_ID、CLIENT_ID 均允許 NULL。尚未執行外部 HTTP 驗收。
 
 2026-10-04 配額路徑核對：`FmExternalApiQuotaGuard` 依 Tenant＋Client 查分鐘與當日 Log，Filter 在請求後另行寫 Log，並非原子保留；文件第 10 節已明確揭露此限制，不重複列 BUG。Filter 使用 Servlet `getRemoteAddr()` 作來源 IP，未採用可由呼叫端任意指定的 Forwarded Header；單純 Header 偽造不構成此處已確認缺陷。IP Allowlist 值的管理驗證及反向代理部署方式仍待完整核對。
 
