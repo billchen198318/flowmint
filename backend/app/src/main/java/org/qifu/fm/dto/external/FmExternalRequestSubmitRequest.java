@@ -15,6 +15,12 @@ public record FmExternalRequestSubmitRequest(
 		ExternalReference externalReference,
 		String remark) {
 
+	public FmExternalRequestSubmitRequest {
+		if (applicantAccount == null) {
+			applicantAccount = initiatorAccount;
+		}
+	}
+
 	public record ExternalReference(String sourceSystem, String sourceDocumentType,
 			String sourceDocumentNo) { }
 }

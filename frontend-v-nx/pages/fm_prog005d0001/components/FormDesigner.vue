@@ -97,8 +97,8 @@ const normalizeAttachmentComponents = (components: any[] = [], preview = false) 
             { label: "壓縮檔", value: ".zip,.7z,.rar" },
           ];
       component.fileMaxSize = component.fileMaxSize || "8MB";
-      component.maxNumberOfFiles = Number(component.maxNumberOfFiles
-        || (component.multiple ? 10 : 1));
+      component.maxNumberOfFiles = component.multiple
+        ? Number(component.maxNumberOfFiles || 10) : 1;
       component.flowmintMaxTotalSize = component.flowmintMaxTotalSize || "20MB";
       if (preview) {
         component.disabled = true;
@@ -353,6 +353,10 @@ const validatePreview = async () => {
       toast.warning(result?.message || "表單送出前檢核未通過");
       return;
     }
+    if (!designerInstance.checkValidity(null, true)) {
+      toast.warning("送出前處理後表單檢核未通過，請確認欄位內容");
+      return;
+    }
     previewSubmission.value = cloneSubmissionData(
       designerInstance.submission?.data || {},
     );
@@ -438,11 +442,13 @@ const save = async () => {
   if (!validateMaster()) return;
   if (!syncSchemaFromDesigner()) return;
   showLoading();
+  let masterSaved = false;
   try {
     const draft =
       selectedVersion.value?.versionStatus === "DRAFT"
         ? {
             oid: selectedVersion.value.oid,
+            expectedContentSha256: selectedVersion.value.contentSha256,
             schemaContent: selectedVersion.value.schemaContent,
             uiSchemaContent: selectedVersion.value.uiSchemaContent,
             customScriptContent:
@@ -451,20 +457,35 @@ const save = async () => {
         : null;
     let response = await post(props.edit ? "/update" : "/save", form.value);
     checkFields.value = response.data?.checkFields || {};
-    if (!showResponse(response)) return;
+    if (!responseOk(response)) {
+      showResponse(response);
+      return;
+    }
+    masterSaved = true;
     if (!props.edit) {
+      showResponse(response);
       router.push(
         PageConstants.frontendNamespace + "/edit/" + response.data.value.oid,
       );
       return;
     }
-    apply(response.data.value);
     if (draft) {
       response = await post("/version/save-draft", draft);
-      if (showResponse(response)) apply(response.data.value);
+      if (!responseOk(response)) {
+        toast.warning(
+          `表單主檔已儲存，但草稿未儲存：${escapeQifuHtmlMsg(response.data?.message || "操作失敗")}。編輯內容仍保留在畫面上。`,
+        );
+        return;
+      }
     }
+    showResponse(response);
+    apply(response.data.value);
   } catch (error: any) {
-    toast.error(error?.message || "儲存表單失敗");
+    toast.error(
+      masterSaved && props.edit
+        ? `表單主檔已儲存，但草稿未儲存：${error?.message || "請求失敗"}。編輯內容仍保留在畫面上。`
+        : error?.message || "儲存表單失敗",
+    );
   } finally {
     hideLoading();
   }
@@ -493,8 +514,10 @@ const publish = async () => {
   }
   showLoading();
   try {
+    const oid = selectedVersion.value.oid;
     let response = await post("/version/save-draft", {
-      oid: selectedVersion.value.oid,
+      oid,
+      expectedContentSha256: selectedVersion.value.contentSha256,
       schemaContent: selectedVersion.value.schemaContent,
       uiSchemaContent: selectedVersion.value.uiSchemaContent,
       customScriptContent: selectedVersion.value.customScriptContent || "",
@@ -503,9 +526,20 @@ const publish = async () => {
       showResponse(response);
       return;
     }
+    if (selectedVersion.value?.oid !== oid) return;
+    const savedVersion = response.data?.value?.versions?.find(
+      (version: any) => version.oid === oid,
+    );
+    if (!savedVersion?.contentSha256) {
+      toast.warning("無法確認表單草稿版本，請重新載入後再發布");
+      return;
+    }
+    selectedVersion.value.contentSha256 = savedVersion.contentSha256;
     response = await post("/version/publish", {
-      oid: selectedVersion.value.oid,
+      oid,
+      expectedContentSha256: savedVersion.contentSha256,
     });
+    if (selectedVersion.value?.oid !== oid) return;
     if (showResponse(response)) apply(response.data.value);
   } finally {
     hideLoading();

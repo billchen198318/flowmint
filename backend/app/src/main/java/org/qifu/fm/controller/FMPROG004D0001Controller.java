@@ -14,6 +14,7 @@ import org.qifu.fm.domain.tenant.FmTenantAccessGuard;
 import org.qifu.fm.dto.command.FmProcessDefCommand;
 import org.qifu.fm.dto.command.FmProcessCategoryCommand;
 import org.qifu.fm.dto.command.FmProcessVersionCommand;
+import org.qifu.fm.dto.command.FmProcessPublishCommand;
 import org.qifu.fm.dto.command.FmResolverPreviewCommand;
 import org.qifu.fm.dto.view.FmOptionView;
 import org.qifu.fm.dto.view.FmApprovalAuthorityView;
@@ -160,8 +161,8 @@ public class FMPROG004D0001Controller extends CoreApiSupport {
     @ControllerMethodAuthority(programId = "FM_PROG004D0001X", check = true)
     @PostMapping("/version/publish")
     public ResponseEntity<DefaultControllerJsonResultObj<FmProcessDefView>> publish(
-            @RequestBody Map<String, String> body) {
-        return result(() -> processDefLogicService.publish(body.get("oid")));
+            @RequestBody FmProcessPublishCommand command) {
+        return result(() -> processDefLogicService.publish(command));
     }
 
     @ControllerMethodAuthority(programId = "FM_PROG004D0001Q", check = true)

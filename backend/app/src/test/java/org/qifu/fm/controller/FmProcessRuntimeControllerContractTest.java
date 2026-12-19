@@ -118,7 +118,7 @@ class FmProcessRuntimeControllerContractTest {
 				.map(component -> component.getName())
 				.collect(Collectors.toSet());
 		assertEquals(Set.of("taskId", "actionType", "comment", "reason",
-				"targetTaskDefKey", "formData"), components);
+				"targetTaskDefKey", "formRevisionNo", "formData"), components);
 	}
 
 	@Test

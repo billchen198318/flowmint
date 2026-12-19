@@ -343,6 +343,8 @@ Request：
 versionNo、deployment 狀態，以及去重後 Form 清單：formId、formName、formVersionNo、schemaHash、
 bindingUsage（`START`／`USER_TASK`）、taskDefinitionKeys、fieldPolicy 摘要。只有 `START` Form 可用於發單。
 
+已發布流程固定綁定的表單若因新版發布而退役，流程綁定清單仍列出原版本。外部系統須明確傳入該版號，且表單範本必須綁定於白名單內的已發布流程。拋單另須符合該流程版本的起單表單設定。省略版號只選目前發布版，若不符合綁定便拒絕送單。
+
 ### 7.2 Form Template JSON
 
 `POST /design/forms/template`，Scope：`design.form.read`
@@ -354,6 +356,11 @@ formName、versionNo、schemaType=`FORM_IO`、schemaHash、`templateJson`、subm
 `templateJson` 是已發布 Form.io Schema，不含 Custom JavaScript 原始碼、Data Action SQL、API Key、
 資料庫設定或未發布版本。`submissionContract` 列出可提交 field key、型別、required、enum、array／
 object 結構及 server-managed 欄位，供外部系統產生合法 JSON。Schema Hash 可用於防止以舊模板發單。
+
+`submissionContract` 每筆包含 `key`（局部欄位名）、`path`（完整資料路徑）、Form.io `type`、
+`valueType`、陣列的 `itemType`、`required`、`multiple` 與固定選項的 `enumValues`。
+容器子欄位路徑如 `details.quantity`，Data Grid／Edit Grid 子欄位如 `items[].name`；
+動態選項不宣稱為固定 enum。`systemFields` 另列由伺服器管理的頂層欄位。
 
 ## 8. 發單 API
 

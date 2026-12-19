@@ -2,8 +2,10 @@ package org.qifu.fm.logic.impl;
 
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -20,6 +22,7 @@ import org.qifu.fm.dto.view.FmOrgUnitView;
 import org.qifu.fm.entity.FmEmployee;
 import org.qifu.fm.entity.FmEmployeeOrgAssignment;
 import org.qifu.fm.entity.FmOrgTitle;
+import org.qifu.fm.domain.tenant.FmTenantAccessGuard;
 import org.qifu.fm.logic.IFmEmployeeOrgAssignmentLogicService;
 import org.qifu.fm.service.IFmEmployeeOrgAssignmentService;
 import org.qifu.fm.service.IFmEmployeeService;
@@ -38,15 +41,18 @@ public class FmEmployeeOrgAssignmentLogicServiceImpl implements IFmEmployeeOrgAs
 	private final IFmEmployeeOrgAssignmentService assignmentService;
 	private final IFmOrgUnitVersionService orgUnitVersionService;
 	private final IFmOrgTitleService titleService;
+	private final FmTenantAccessGuard tenantAccessGuard;
 
 	public FmEmployeeOrgAssignmentLogicServiceImpl(IFmEmployeeService employeeService,
 			IFmEmployeeOrgAssignmentService assignmentService,
 			IFmOrgUnitVersionService orgUnitVersionService,
-			IFmOrgTitleService titleService) {
+			IFmOrgTitleService titleService,
+			FmTenantAccessGuard tenantAccessGuard) {
 		this.employeeService = employeeService;
 		this.assignmentService = assignmentService;
 		this.orgUnitVersionService = orgUnitVersionService;
 		this.titleService = titleService;
+		this.tenantAccessGuard = tenantAccessGuard;
 	}
 
 	@Override
@@ -87,6 +93,9 @@ public class FmEmployeeOrgAssignmentLogicServiceImpl implements IFmEmployeeOrgAs
 				throw new ServiceException(BaseSystemMessage.parameterIncorrect());
 			}
 		}
+		if ("EXPLICIT".equals(command.managerSource())) {
+			validateExplicitManager(command, employee, assignment.getEmployeeOrgAssignmentId());
+		}
 		apply(assignment, command);
 		if (StringUtils.isBlank(command.oid())) {
 			assignmentService.insert(assignment);
@@ -106,12 +115,16 @@ public class FmEmployeeOrgAssignmentLogicServiceImpl implements IFmEmployeeOrgAs
 				|| !employee.getEmployeeId().equals(assignment.getEmployeeId())) {
 			throw new ServiceException(BaseSystemMessage.parameterIncorrect());
 		}
-		assignment.setStatus("INACTIVE");
-		if (assignment.getEffectiveTo() == null || assignment.getEffectiveTo().after(new Date())) {
-			assignment.setEffectiveTo(new Date());
-		}
+		deactivateAt(assignment, new Date());
 		assignmentService.update(assignment);
 		return list(employeeOid);
+	}
+
+	static void deactivateAt(FmEmployeeOrgAssignment assignment, Date disabledAt) {
+		assignment.setStatus("INACTIVE");
+		if (FmDeactivationPeriod.canShorten(assignment.getEffectiveFrom(), assignment.getEffectiveTo(), disabledAt)) {
+			assignment.setEffectiveTo(disabledAt);
+		}
 	}
 
 	@Override
@@ -175,27 +188,73 @@ public class FmEmployeeOrgAssignmentLogicServiceImpl implements IFmEmployeeOrgAs
 		if ("Y".equals(StringUtils.defaultIfBlank(command.isPrimary(), "N"))) {
 			boolean duplicate = assignments(employee).stream()
 					.anyMatch(value -> "Y".equals(value.getIsPrimary()) && "ACTIVE".equals(value.getStatus())
-							&& !value.getOid().equals(command.oid()));
+							&& !value.getOid().equals(command.oid())
+							&& periodsOverlap(value.getEffectiveFrom(), value.getEffectiveTo(),
+									command.effectiveFrom(), command.effectiveTo()));
 			if (duplicate) {
 				throw new ServiceException("同一員工只能有一筆有效的主要任職");
 			}
 		}
-		if ("EXPLICIT".equals(command.managerSource())) {
-			validateExplicitManager(command, employee);
-		}
 	}
 
-	private void validateExplicitManager(FmEmployeeOrgAssignmentCommand command, FmEmployee employee)
-			throws ServiceException {
+	private void validateExplicitManager(FmEmployeeOrgAssignmentCommand command, FmEmployee employee,
+			String assignmentId) throws ServiceException {
 		Map<String, Object> params = new HashMap<>();
 		params.put("tenantId", employee.getTenantId());
 		params.put("status", "ACTIVE");
-		FmEmployeeOrgAssignment manager = assignmentService.selectListByParams(params,
+		Map<String, FmEmployeeOrgAssignment> byId = assignmentService.selectListByParams(params,
 				"EMPLOYEE_ORG_ASSIGNMENT_ID", "ASC").getValue().stream()
-				.filter(value -> value.getEmployeeOrgAssignmentId().equals(command.directManagerAssignmentId()))
-				.findFirst().orElseThrow(() -> new ServiceException("指定的直屬主管任職不存在或已停用"));
+				.collect(Collectors.toMap(FmEmployeeOrgAssignment::getEmployeeOrgAssignmentId, Function.identity()));
+		FmEmployeeOrgAssignment manager = byId.get(command.directManagerAssignmentId());
+		if (manager == null || !effectiveNow(manager)) {
+			throw new ServiceException("指定的直屬主管任職不存在或不在有效期間");
+		}
 		if (employee.getEmployeeId().equals(manager.getEmployeeId())) {
 			throw new ServiceException("直屬主管不可指定自己");
+		}
+		params.put("employeeId", manager.getEmployeeId());
+		FmEmployee supervisor = effectiveEmployees(params).get(manager.getEmployeeId());
+		if (supervisor == null) {
+			throw new ServiceException("指定的主管員工已停用或不在有效期間");
+		}
+		if ("INACTIVE".equals(command.status())) {
+			return;
+		}
+		Date from = command.effectiveFrom();
+		Date to = command.effectiveTo();
+		if (!periodsOverlap(manager.getEffectiveFrom(), manager.getEffectiveTo(), from, to)
+				|| !periodsOverlap(supervisor.getEffectiveFrom(), supervisor.getEffectiveTo(), from, to)) {
+			throw new ServiceException("指定的主管員工或任職與本次任職期間沒有交集");
+		}
+		validateManagerChain(employee.getEmployeeId(), assignmentId, manager, byId, from, to);
+	}
+
+	private void validateManagerChain(String employeeId, String assignmentId, FmEmployeeOrgAssignment manager,
+			Map<String, FmEmployeeOrgAssignment> byId, Date from, Date to) throws ServiceException {
+		Set<String> visited = new HashSet<>();
+		visited.add(employeeId);
+		// A cycle requires every link to be in force at the same time.
+		while (manager != null) {
+			if (manager.getEffectiveFrom() != null && manager.getEffectiveFrom().after(from)) {
+				from = manager.getEffectiveFrom();
+			}
+			if (manager.getEffectiveTo() != null && (to == null || manager.getEffectiveTo().before(to))) {
+				to = manager.getEffectiveTo();
+			}
+			if (to != null && !from.before(to)) {
+				return;
+			}
+			if (!visited.add(manager.getEmployeeId())) {
+				throw new ServiceException("指定的直屬主管會形成主管循環，請重新選擇");
+			}
+			if (!"EXPLICIT".equals(manager.getManagerSource())) {
+				return;
+			}
+			// The edited assignment's proposed period is already in the intersection.
+			if (assignmentId.equals(manager.getDirectManagerAssignmentId())) {
+				throw new ServiceException("指定的直屬主管會形成主管循環，請重新選擇");
+			}
+			manager = byId.get(manager.getDirectManagerAssignmentId());
 		}
 	}
 
@@ -228,15 +287,14 @@ public class FmEmployeeOrgAssignmentLogicServiceImpl implements IFmEmployeeOrgAs
 		Map<String, Object> params = new HashMap<>();
 		params.put("tenantId", tenantId);
 		params.put("status", "ACTIVE");
-		Map<String, FmEmployee> employees = employeeService.selectListByParams(params, "EMPLOYEE_NO", "ASC").getValue()
-				.stream().collect(Collectors.toMap(FmEmployee::getEmployeeId, Function.identity()));
+		Map<String, FmEmployee> employees = effectiveEmployees(params);
 		Map<String, String> units = unitLabels(tenantId);
 		List<FmEmployeeOrgAssignment> assignments = assignmentService.selectListByParams(params,
 				"EMPLOYEE_ORG_ASSIGNMENT_ID", "ASC").getValue();
 		Map<String, String> values = new HashMap<>();
 		for (FmEmployeeOrgAssignment assignment : assignments) {
 			FmEmployee employee = employees.get(assignment.getEmployeeId());
-			if (employee != null) {
+			if (employee != null && effectiveNow(assignment)) {
 				values.put(assignment.getEmployeeOrgAssignmentId(), employee.getEmployeeNo() + "／"
 						+ employee.getDisplayName() + "／" + units.getOrDefault(assignment.getOrgUnitId(), ""));
 			}
@@ -244,11 +302,34 @@ public class FmEmployeeOrgAssignmentLogicServiceImpl implements IFmEmployeeOrgAs
 		return values;
 	}
 
+	private Map<String, FmEmployee> effectiveEmployees(Map<String, Object> params) throws ServiceException {
+		Date now = new Date();
+		return employeeService.selectListByParams(params, "EMPLOYEE_NO", "ASC").getValue().stream()
+				.filter(value -> value.getEffectiveFrom() == null || !value.getEffectiveFrom().after(now))
+				.filter(value -> value.getEffectiveTo() == null || value.getEffectiveTo().after(now))
+				.collect(Collectors.toMap(FmEmployee::getEmployeeId, Function.identity()));
+	}
+
+	private boolean periodsOverlap(Date leftFrom, Date leftTo, Date rightFrom, Date rightTo) {
+		return (leftTo == null || rightFrom == null || rightFrom.before(leftTo))
+				&& (rightTo == null || leftFrom == null || leftFrom.before(rightTo));
+	}
+
+	private boolean effectiveNow(FmEmployeeOrgAssignment assignment) {
+		Date now = new Date();
+		return (assignment.getEffectiveFrom() == null
+				|| !assignment.getEffectiveFrom().after(now))
+				&& (assignment.getEffectiveTo() == null
+						|| assignment.getEffectiveTo().after(now));
+	}
+
 	private FmEmployee requiredEmployee(String oid) throws ServiceException {
 		if (StringUtils.isBlank(oid)) {
 			throw new ServiceException(BaseSystemMessage.parameterBlank());
 		}
-		return employeeService.selectByPrimaryKey(oid).getValueEmptyThrowMessage();
+		FmEmployee employee = employeeService.selectByPrimaryKey(oid).getValueEmptyThrowMessage();
+		tenantAccessGuard.requireAccess(employee.getTenantId());
+		return employee;
 	}
 
 	private void apply(FmEmployeeOrgAssignment assignment, FmEmployeeOrgAssignmentCommand command) {

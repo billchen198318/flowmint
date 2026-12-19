@@ -58,7 +58,9 @@ public class FmApprovalAuthorityConditionEvaluator {
             JsonNode expected = condition.path("value");
             if (StringUtils.isBlank(field) || !OPERATORS.contains(operator)
                     || expected.isMissingNode()
-                    || (List.of("IN", "NOT_IN").contains(operator) && !expected.isArray())) {
+                    || (List.of("IN", "NOT_IN").contains(operator) && !expected.isArray())
+                    || (List.of("GT", "GTE", "LT", "LTE").contains(operator)
+                            && !expected.isNumber())) {
                 throw new ServiceException("核決權限條件項目不正確");
             }
         }
@@ -74,6 +76,10 @@ public class FmApprovalAuthorityConditionEvaluator {
             throw new ServiceException("核決權限條件項目不正確");
         }
         Object actual = valueByPath(variables, field);
+        // A missing operand cannot satisfy a condition, including NE and NOT_IN.
+        if (actual == null) {
+            return false;
+        }
         return switch (operator) {
             case "EQ" -> equalsValue(actual, expected);
             case "NE" -> !equalsValue(actual, expected);
@@ -99,12 +105,13 @@ public class FmApprovalAuthorityConditionEvaluator {
     }
 
     private boolean equalsValue(Object actual, JsonNode expected) {
-        if (actual == null) {
-            return expected.isNull();
-        }
         if (actual instanceof Number) {
             try {
-                return new BigDecimal(actual.toString()).compareTo(expected.decimalValue()) == 0;
+                if (!expected.isNumber() && !expected.isString()) {
+                    return false;
+                }
+                return new BigDecimal(actual.toString())
+                        .compareTo(new BigDecimal(expected.asString())) == 0;
             } catch (RuntimeException exception) {
                 return false;
             }

@@ -14,6 +14,7 @@ import java.util.UUID;
 
 import org.apache.commons.lang3.StringUtils;
 import org.qifu.base.exception.ServiceException;
+import org.qifu.fm.domain.runtime.FmStartFormSelection;
 import org.qifu.fm.domain.runtime.FmSystemFormFields;
 import org.qifu.fm.dto.command.FmProcessSubmitCommand;
 import org.qifu.fm.dto.external.FmExternalRequestSubmitRequest;
@@ -30,8 +31,12 @@ import org.qifu.fm.service.IFmEmployeeOrgAssignmentService;
 import org.qifu.fm.service.IFmEmployeeService;
 import org.qifu.fm.service.IFmFormVersionService;
 import org.qifu.fm.service.IFmProcessVersionService;
+import org.qifu.fm.service.IFmTaskFormRuleService;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -45,25 +50,31 @@ public class FmExternalRequestSubmitService {
 	private final IFmProcessRuntimeLogicService runtimeLogicService;
 	private final IFmProcessVersionService processVersionService;
 	private final IFmFormVersionService formVersionService;
+	private final IFmTaskFormRuleService taskFormRuleService;
 	private final IFmEmployeeService employeeService;
 	private final IFmEmployeeOrgAssignmentService assignmentService;
 	private final ObjectMapper canonicalMapper;
+	private final TransactionTemplate transactionTemplate;
 
 	public FmExternalRequestSubmitService(IFmApiRequestService apiRequestService,
 			IFmProcessRuntimeLogicService runtimeLogicService,
 			IFmProcessVersionService processVersionService,
 			IFmFormVersionService formVersionService,
+			IFmTaskFormRuleService taskFormRuleService,
 			IFmEmployeeService employeeService,
 			IFmEmployeeOrgAssignmentService assignmentService,
+			@Qualifier("transactionManager") PlatformTransactionManager transactionManager,
 			ObjectMapper objectMapper) {
 		this.apiRequestService = apiRequestService;
 		this.runtimeLogicService = runtimeLogicService;
 		this.processVersionService = processVersionService;
 		this.formVersionService = formVersionService;
+		this.taskFormRuleService = taskFormRuleService;
 		this.employeeService = employeeService;
 		this.assignmentService = assignmentService;
 		this.canonicalMapper = objectMapper.rebuild()
 				.enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS).build();
+		this.transactionTemplate = new TransactionTemplate(transactionManager);
 	}
 
 	public FmExternalRequestSubmitView submit(OffsetDateTime requestTime,
@@ -73,21 +84,21 @@ public class FmExternalRequestSubmitService {
 				"runtime.request.submit");
 		validateRequestTime(requestTime);
 		validate(request, idempotencyKey, principal);
-		FmProcessVersion processVersion = publishedProcessVersion(principal.tenantId(),
-				request.processDefId(), request.processVersionNo());
-		FmFormVersion formVersion = publishedFormVersion(principal.tenantId(),
-				request.formId(), request.formVersionNo());
-		if (StringUtils.isNotBlank(request.formSchemaHash())
-				&& !request.formSchemaHash().equalsIgnoreCase(formVersion.getContentSha256())) {
-			throw new FmExternalApiConflictException("FORM_SCHEMA_HASH_MISMATCH",
-					"The published form schema has changed.");
-		}
+		// Existing submissions remain replayable after their design versions retire.
 		String idempotencyHash = hash(idempotencyKey.trim());
 		String payloadHash = payloadHash(request);
 		FmApiRequest existing = apiRequestService.findByIdempotency(principal.tenantId(),
 				principal.clientId(), idempotencyHash);
 		if (existing != null) {
 			return replay(existing, payloadHash);
+		}
+		FmProcessVersion processVersion = publishedProcessVersion(principal.tenantId(),
+				request.processDefId(), request.processVersionNo());
+		FmFormVersion formVersion = startFormVersion(principal.tenantId(), request, processVersion);
+		if (StringUtils.isNotBlank(request.formSchemaHash())
+				&& !request.formSchemaHash().equalsIgnoreCase(formVersion.getContentSha256())) {
+			throw new FmExternalApiConflictException("FORM_SCHEMA_HASH_MISMATCH",
+					"The published form schema has changed.");
 		}
 		FmEmployeeOrgAssignment assignment = resolveAssignment(principal.tenantId(),
 				request.applicantAccount(), request.applicantOrgUnitId());
@@ -99,8 +110,28 @@ public class FmExternalRequestSubmitService {
 		FmApiRequest ledger = reservation(principal, request, processVersion, formVersion,
 				idempotencyHash, payloadHash);
 		try {
-			apiRequestService.insert(ledger);
-		} catch (DataIntegrityViolationException exception) {
+			return transactionTemplate.execute(status -> {
+				try {
+					try {
+						apiRequestService.insert(ledger);
+					} catch (DataIntegrityViolationException exception) {
+						throw new ReservationConflict(exception);
+					}
+					FmProcessSubmitView result = runtimeLogicService.submitAs(
+							new FmProcessSubmitCommand(principal.tenantId(), request.processDefId(),
+									request.formId(), formVersion.getVersionNo(),
+									"external:" + ledger.getApiRequestId(),
+									request.applicantAccount(), submission, null,
+									processVersion.getVersionNo()),
+								request.initiatorAccount()).getValue();
+					complete(ledger, result, processVersion.getVersionNo(),
+							formVersion.getVersionNo());
+					return view(ledger, false);
+				} catch (ServiceException exception) {
+					throw new SubmitFailure(exception);
+				}
+			});
+		} catch (ReservationConflict exception) {
 			FmApiRequest raced = apiRequestService.findByIdempotency(principal.tenantId(),
 					principal.clientId(), idempotencyHash);
 			if (raced != null) {
@@ -108,20 +139,8 @@ public class FmExternalRequestSubmitService {
 			}
 			throw new FmExternalApiConflictException("EXTERNAL_REFERENCE_CONFLICT",
 					"The external reference has already been used.");
-		}
-		try {
-			FmProcessSubmitView result = runtimeLogicService.submitAs(
-					new FmProcessSubmitCommand(principal.tenantId(), request.processDefId(),
-							request.formId(), formVersion.getVersionNo(),
-							"external:" + ledger.getApiRequestId(),
-							request.applicantAccount(), submission, null),
-					request.initiatorAccount()).getValue();
-			complete(ledger, result, processVersion.getVersionNo(),
-					formVersion.getVersionNo());
-			return view(ledger, false);
-		} catch (ServiceException exception) {
-			fail(ledger, "RUNTIME_SUBMIT_FAILED");
-			throw exception;
+		} catch (SubmitFailure exception) {
+			throw exception.failure;
 		}
 	}
 
@@ -177,18 +196,17 @@ public class FmExternalRequestSubmitService {
 				.orElseThrow(() -> new ServiceException("Published process version not found."));
 	}
 
-	private FmFormVersion publishedFormVersion(String tenantId, String formId,
-			Integer requestedVersion) throws ServiceException {
-		Map<String, Object> parameters = new HashMap<>();
-		parameters.put("tenantId", tenantId);
-		parameters.put("formId", formId);
-		parameters.put("versionStatus", "PUBLISHED");
-		if (requestedVersion != null) {
-			parameters.put("versionNo", requestedVersion);
+	private FmFormVersion startFormVersion(String tenantId, FmExternalRequestSubmitRequest request,
+			FmProcessVersion process) throws ServiceException {
+		var rules = taskFormRuleService.findByVersion(tenantId, request.processDefId(), process.getVersionNo());
+		var startForms = FmStartFormSelection.select(rules, canonicalMapper);
+		FmFormVersion form = FmExternalFormVersions.find(formVersionService, tenantId,
+				request.formId(), request.formVersionNo());
+		if (form == null || startForms.stream().noneMatch(rule -> request.formId().equals(rule.getFormId())
+				&& form.getVersionNo().equals(rule.getFormVersionNo()))) {
+			throw new ServiceException("Start form version not found for this process.");
 		}
-		return formVersionService.selectListByParams(parameters, "VERSION_NO", "DESC")
-				.getValue().stream().findFirst()
-				.orElseThrow(() -> new ServiceException("Published form version not found."));
+		return form;
 	}
 
 	private FmEmployeeOrgAssignment resolveAssignment(String tenantId, String account,
@@ -274,17 +292,18 @@ public class FmExternalRequestSubmitService {
 		}
 	}
 
-	private void fail(FmApiRequest ledger, String code) {
-		try {
-			ledger.setRequestStatus("FAILED");
-			ledger.setResultCode(code);
-			ledger.setSafeErrorMessage("The request could not be submitted.");
-			ledger.setCompletedAt(new Date());
-			ledger.setUuserid(ledger.getCuserid());
-			ledger.setUdate(ledger.getCompletedAt());
-			apiRequestService.updateResult(ledger);
-		} catch (Exception ignored) {
-			// Preserve the original controlled runtime error.
+	private static final class SubmitFailure extends RuntimeException {
+		private final ServiceException failure;
+
+		private SubmitFailure(ServiceException failure) {
+			super(failure);
+			this.failure = failure;
+		}
+	}
+
+	private static final class ReservationConflict extends RuntimeException {
+		private ReservationConflict(DataIntegrityViolationException cause) {
+			super(cause);
 		}
 	}
 

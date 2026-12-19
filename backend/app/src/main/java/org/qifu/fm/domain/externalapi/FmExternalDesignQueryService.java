@@ -1,6 +1,7 @@
 package org.qifu.fm.domain.externalapi;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -9,6 +10,7 @@ import java.util.Map;
 
 import org.apache.commons.lang3.StringUtils;
 import org.qifu.base.exception.ServiceException;
+import org.qifu.fm.domain.runtime.FmStartFormSelection;
 import org.qifu.fm.dto.external.FmExternalFormTemplateRequest;
 import org.qifu.fm.dto.external.FmExternalFormTemplateView;
 import org.qifu.fm.dto.external.FmExternalProcessFormsRequest;
@@ -73,14 +75,15 @@ public class FmExternalDesignQueryService {
 			return null;
 		}
 		FmProcessVersion version = publishedProcessVersion(principal.tenantId(),
-				processDefId, request.versionNo() == null ? process.getCurrentVersionNo()
-						: request.versionNo());
+				processDefId, request.versionNo());
 		if (version == null) {
 			return null;
 		}
 		Map<String, BindingBuilder> forms = new LinkedHashMap<>();
-		for (FmTaskFormRule rule : taskFormRuleService.findByVersion(
-				principal.tenantId(), processDefId, version.getVersionNo())) {
+		List<FmTaskFormRule> rules = taskFormRuleService.findByVersion(
+				principal.tenantId(), processDefId, version.getVersionNo());
+		List<FmTaskFormRule> startForms = FmStartFormSelection.select(rules, objectMapper);
+		for (FmTaskFormRule rule : rules) {
 			String key = rule.getFormId() + ":" + rule.getFormVersionNo();
 			BindingBuilder builder = forms.computeIfAbsent(key,
 					ignored -> new BindingBuilder(rule.getFormId(), rule.getFormVersionNo()));
@@ -90,12 +93,16 @@ public class FmExternalDesignQueryService {
 		List<FmExternalProcessFormsView.FormBinding> bindings = new ArrayList<>();
 		for (BindingBuilder builder : forms.values()) {
 			FmFormDef form = publishedForm(principal.tenantId(), builder.formId);
-			FmFormVersion formVersion = publishedFormVersion(principal.tenantId(),
+			FmFormVersion formVersion = FmExternalFormVersions.find(formVersionService, principal.tenantId(),
 					builder.formId, builder.versionNo);
 			if (form != null && formVersion != null) {
+				boolean start = startForms.stream().anyMatch(rule ->
+						builder.formId.equals(rule.getFormId())
+								&& builder.versionNo.equals(rule.getFormVersionNo()));
 				bindings.add(new FmExternalProcessFormsView.FormBinding(builder.formId,
 						form.getFormName(), builder.versionNo, formVersion.getContentSha256(),
-						List.of("START", "USER_TASK"), List.copyOf(builder.taskKeys),
+						start ? List.of("START", "USER_TASK") : List.of("USER_TASK"),
+						List.copyOf(builder.taskKeys),
 						List.copyOf(builder.fieldPolicies)));
 			}
 		}
@@ -116,32 +123,30 @@ public class FmExternalDesignQueryService {
 		if (form == null) {
 			return null;
 		}
-		Integer versionNo = request.versionNo() == null ? form.getCurrentVersionNo()
-				: request.versionNo();
-		FmFormVersion version = publishedFormVersion(principal.tenantId(),
-				form.getFormId(), versionNo);
-		if (version == null || !isAllowedBinding(principal, form.getFormId(), versionNo)) {
+		FmFormVersion version = FmExternalFormVersions.find(formVersionService, principal.tenantId(),
+				form.getFormId(), request.versionNo());
+		if (version == null || !isAllowedBinding(principal, form.getFormId(), version.getVersionNo())) {
 			return null;
 		}
 		JsonNode schema = parseSchema(version.getSchemaContent());
 		List<FmExternalFormTemplateView.FieldContract> fields = new ArrayList<>();
 		List<FmExternalFormTemplateView.AttachmentField> attachments = new ArrayList<>();
-		collectFields(schema.path("components"), fields, attachments);
+		collectFields(schema.path("components"), fields, attachments, "");
 		return new FmExternalFormTemplateView(form.getFormId(), form.getFormName(),
-				versionNo, "FORM_IO", version.getContentSha256(), schema,
+				version.getVersionNo(), "FORM_IO", version.getContentSha256(), schema,
 				List.copyOf(fields), SYSTEM_FIELDS, List.copyOf(attachments),
 				version.getPublishedDate());
 	}
 
 	private boolean isAllowedBinding(FmExternalApiPrincipal principal, String formId,
 			Integer formVersionNo) throws ServiceException {
-		Map<String, Object> parameters = parameters(principal.tenantId(), "PUBLISHED");
+		Map<String, Object> parameters = parameters(principal.tenantId());
 		for (FmProcessDef process : processDefService.selectListByParams(parameters).getValue()) {
-			if (!principal.allowsProcess(process.getProcessDefId())) {
+			if (!activeDefinition(process.getStatus()) || !principal.allowsProcess(process.getProcessDefId())) {
 				continue;
 			}
 			FmProcessVersion version = publishedProcessVersion(principal.tenantId(),
-					process.getProcessDefId(), process.getCurrentVersionNo());
+					process.getProcessDefId(), null);
 			if (version != null && taskFormRuleService.findByVersion(principal.tenantId(),
 					process.getProcessDefId(), version.getVersionNo()).stream()
 					.anyMatch(rule -> formId.equals(rule.getFormId())
@@ -172,85 +177,135 @@ public class FmExternalDesignQueryService {
 		}
 	}
 
-	private void collectFields(JsonNode components,
+	void collectFields(JsonNode components,
 			List<FmExternalFormTemplateView.FieldContract> fields,
-			List<FmExternalFormTemplateView.AttachmentField> attachments) {
+			List<FmExternalFormTemplateView.AttachmentField> attachments,
+			String parentPath) {
 		if (!components.isArray()) {
 			return;
 		}
 		for (JsonNode component : components) {
 			String key = component.path("key").asText();
 			String type = component.path("type").asText();
-			boolean input = component.path("input").asBoolean(false);
+			String path = parentPath.isEmpty() ? key : parentPath + key;
+			boolean input = component.path("input").asBoolean(true);
 			boolean multiple = component.path("multiple").asBoolean(false);
-			if (input && StringUtils.isNotBlank(key) && !SYSTEM_FIELDS.contains(key)) {
-				fields.add(new FmExternalFormTemplateView.FieldContract(key, type,
-						component.path("validate").path("required").asBoolean(false), multiple));
+			boolean dataField = input && StringUtils.isNotBlank(key)
+					&& !(parentPath.isEmpty() && SYSTEM_FIELDS.contains(key))
+					&& !List.of("columns", "fieldset", "panel", "table", "tabs", "well", "button")
+							.contains(type);
+			if (dataField) {
+				List<JsonNode> enumValues = fixedValues(component, type);
+				String scalarType = switch (type) {
+					case "number", "currency" -> "number";
+					case "checkbox" -> "boolean";
+					case "container", "selectboxes" -> "object";
+					case "datagrid", "editgrid" -> "array";
+					case "file" -> "array";
+					case "select", "radio" -> choiceType(component, enumValues);
+					case "day", "datetime", "email", "input", "password",
+						"phoneNumber", "textfield", "textarea", "time", "url" -> "string";
+					default -> "any";
+				};
+				String valueType = multiple && !"array".equals(scalarType)
+						? "array" : scalarType;
+				String itemType = "datagrid".equals(type) || "editgrid".equals(type)
+						|| "file".equals(type) ? "object"
+						: multiple ? scalarType : null;
+				fields.add(new FmExternalFormTemplateView.FieldContract(key, path, type,
+						valueType, itemType,
+						component.path("validate").path("required").asBoolean(false),
+						multiple, enumValues));
 				if ("file".equals(type)) {
-					attachments.add(new FmExternalFormTemplateView.AttachmentField(key,
+					attachments.add(new FmExternalFormTemplateView.AttachmentField(path,
 							multiple));
 				}
 			}
-			collectFields(component.path("components"), fields, attachments);
+			String childParent = ("container".equals(type) && StringUtils.isNotBlank(key))
+					? path + "." : (List.of("datagrid", "editgrid").contains(type)
+							&& StringUtils.isNotBlank(key) ? path + "[]." : parentPath);
+			collectFields(component.path("components"), fields, attachments, childParent);
 			for (JsonNode column : component.path("columns")) {
-				collectFields(column.path("components"), fields, attachments);
+				collectFields(column.path("components"), fields, attachments, childParent);
 			}
 			for (JsonNode row : component.path("rows")) {
 				for (JsonNode cell : row) {
-					collectFields(cell.path("components"), fields, attachments);
+					collectFields(cell.path("components"), fields, attachments, childParent);
 				}
 			}
 		}
 	}
 
+	private List<JsonNode> fixedValues(JsonNode component, String type) {
+		if (!List.of("select", "radio", "selectboxes").contains(type)
+				|| !"values".equals(component.path("dataSrc").asText("values"))) {
+			return List.of();
+		}
+		JsonNode choices = "select".equals(type)
+				? component.path("data").path("values") : component.path("values");
+		if (!choices.isArray()) return List.of();
+		List<JsonNode> values = new ArrayList<>();
+		for (JsonNode choice : choices) {
+			if (choice.has("value")) values.add(choice.path("value"));
+		}
+		return List.copyOf(values);
+	}
+
+	private String choiceType(JsonNode component, List<JsonNode> enumValues) {
+		String declared = component.path("dataType").asText("auto");
+		if (List.of("string", "number", "boolean").contains(declared)) return declared;
+		if (enumValues.isEmpty()) return "any";
+		String type = null;
+		for (JsonNode value : enumValues) {
+			String current = value.isNumber() ? "number"
+					: value.isBoolean() ? "boolean" : value.isString() ? "string" : "any";
+			if (type != null && !type.equals(current)) return "any";
+			type = current;
+		}
+		return type;
+	}
+
 	private FmProcessDef publishedProcess(String tenantId, String processDefId)
 			throws ServiceException {
-		Map<String, Object> parameters = parameters(tenantId, "PUBLISHED");
+		Map<String, Object> parameters = parameters(tenantId);
 		parameters.put("processDefId", processDefId);
 		return processDefService.selectListByParams(parameters).getValue().stream()
+				.filter(process -> activeDefinition(process.getStatus()))
 				.findFirst().orElse(null);
 	}
 
 	private FmProcessVersion publishedProcessVersion(String tenantId,
 			String processDefId, Integer versionNo) throws ServiceException {
-		if (versionNo == null || versionNo < 1) {
+		if (versionNo != null && versionNo < 1) {
 			return null;
 		}
 		Map<String, Object> parameters = new HashMap<>();
 		parameters.put("tenantId", tenantId);
 		parameters.put("processDefId", processDefId);
-		parameters.put("versionNo", versionNo);
+		if (versionNo != null) {
+			parameters.put("versionNo", versionNo);
+		}
 		parameters.put("versionStatus", "PUBLISHED");
 		return processVersionService.selectListByParams(parameters).getValue().stream()
-				.findFirst().orElse(null);
+				.max(Comparator.comparing(FmProcessVersion::getVersionNo)).orElse(null);
 	}
 
 	private FmFormDef publishedForm(String tenantId, String formId)
 			throws ServiceException {
-		Map<String, Object> parameters = parameters(tenantId, "PUBLISHED");
+		Map<String, Object> parameters = parameters(tenantId);
 		parameters.put("formId", formId);
 		return formDefService.selectListByParams(parameters).getValue().stream()
+				.filter(form -> activeDefinition(form.getStatus()))
 				.findFirst().orElse(null);
 	}
 
-	private FmFormVersion publishedFormVersion(String tenantId, String formId,
-			Integer versionNo) throws ServiceException {
-		if (versionNo == null || versionNo < 1) {
-			return null;
-		}
-		Map<String, Object> parameters = new HashMap<>();
-		parameters.put("tenantId", tenantId);
-		parameters.put("formId", formId);
-		parameters.put("versionNo", versionNo);
-		parameters.put("versionStatus", "PUBLISHED");
-		return formVersionService.selectListByParams(parameters).getValue().stream()
-				.findFirst().orElse(null);
+	private boolean activeDefinition(String status) {
+		return "PUBLISHED".equals(status) || "DRAFT".equals(status);
 	}
 
-	private Map<String, Object> parameters(String tenantId, String status) {
+	private Map<String, Object> parameters(String tenantId) {
 		Map<String, Object> parameters = new HashMap<>();
 		parameters.put("tenantId", tenantId);
-		parameters.put("status", status);
 		return parameters;
 	}
 
