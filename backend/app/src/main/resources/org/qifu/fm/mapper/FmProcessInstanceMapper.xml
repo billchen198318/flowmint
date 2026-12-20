@@ -321,29 +321,21 @@
     <if test="endDate != null">
       AND pi.START_DATE &lt; #{endDate,jdbcType=TIMESTAMP}
     </if>
-    <if test="outcome != null and outcome != ''">
+    <if test="(outcome != null and outcome != '') or actionStartDate != null or actionEndDate != null">
       AND EXISTS (
         SELECT 1
         FROM <include refid="org.qifu.core.mapper.DB1Config.schema"/>fm_task_action ta
         WHERE <include refid="userHistoryTaskActionCondition"/>
+        <if test="outcome != null and outcome != ''">
           AND (ta.OUTCOME = #{outcome,jdbcType=VARCHAR}
             OR ta.ACTION_TYPE = #{outcome,jdbcType=VARCHAR})
-      )
-    </if>
-    <if test="actionStartDate != null">
-      AND EXISTS (
-        SELECT 1
-        FROM <include refid="org.qifu.core.mapper.DB1Config.schema"/>fm_task_action ta
-        WHERE <include refid="userHistoryTaskActionCondition"/>
+        </if>
+        <if test="actionStartDate != null">
           AND ta.ACTION_DATE &gt;= #{actionStartDate,jdbcType=TIMESTAMP}
-      )
-    </if>
-    <if test="actionEndDate != null">
-      AND EXISTS (
-        SELECT 1
-        FROM <include refid="org.qifu.core.mapper.DB1Config.schema"/>fm_task_action ta
-        WHERE <include refid="userHistoryTaskActionCondition"/>
+        </if>
+        <if test="actionEndDate != null">
           AND ta.ACTION_DATE &lt; #{actionEndDate,jdbcType=TIMESTAMP}
+        </if>
       )
     </if>
   </sql>
