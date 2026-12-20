@@ -244,7 +244,7 @@ const destroyDesigner = () => {
   designerInstance = null;
   if (designerHost.value) designerHost.value.innerHTML = "";
 };
-const renderDesigner = async () => {
+const renderDesigner = async ({ preservePreview = true } = {}) => {
   const sequence = ++designerSequence;
   designerLoading.value = true;
   await nextTick();
@@ -257,7 +257,9 @@ const renderDesigner = async () => {
   await detachCustomJavascript?.();
   detachCustomJavascript = null;
   runCustomJavascript = null;
-  if (designerMode.value === "preview" && designerInstance?.submission?.data) {
+  if (!preservePreview) {
+    previewSubmission.value = {};
+  } else if (designerMode.value === "preview" && designerInstance?.submission?.data) {
     previewSubmission.value = cloneSubmissionData(designerInstance.submission.data);
   }
   designerInstance?.destroy?.(true);
@@ -337,9 +339,8 @@ const renderDesigner = async () => {
   }
 };
 const resetPreview = async () => {
-  previewSubmission.value = {};
   clearConsole();
-  await renderDesigner();
+  await renderDesigner({ preservePreview: false });
 };
 const validatePreview = async () => {
   if (!designerInstance) return;
