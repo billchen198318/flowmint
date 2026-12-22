@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import { toast } from "vue3-toastify";
 import "vue3-toastify/dist/index.css";
 import "@formio/js/dist/formio.full.min.css";
+import { hydrateAttachmentFields } from "@/composables/useRuntimeAttachments";
 import { useBaseStore } from "@/store/baseStore";
 import { withFlowmintSystemFields } from "@/composables/useFlowmintSystemFields";
 import { useFormCustomJavascript } from "@/composables/useFormCustomJavascript";
@@ -46,55 +47,6 @@ const destroyForm = async () => {
   formInstance = null;
   if (formHost.value) formHost.value.innerHTML = "";
 };
-const hydrateAttachmentFields = (data: any) => {
-  const hydrated = JSON.parse(JSON.stringify(data || {}));
-  const attachmentsByField = attachments.value.reduce(
-    (groups: Record<string, any[]>, attachment: any) => {
-      (groups[attachment.fieldKey] ||= []).push(attachment);
-      return groups;
-    },
-    {},
-  );
-  const hydrateComponents = (components: any[], values: any) => {
-    if (!values || typeof values !== "object") return;
-    for (const component of components || []) {
-      const key = component.key;
-      if (component.type === "file") {
-        const stored = values?.[key];
-        const storedIds = (Array.isArray(stored) ? stored : stored ? [stored] : [])
-          .map((item: any) => typeof item === "string" ? item : item?.attachmentId);
-        values[key] = (attachmentsByField[key] || [])
-          .filter((attachment: any) => storedIds.includes(attachment.attachmentId))
-          .map((attachment: any) => ({
-            storage: "url",
-            name: attachment.fileName,
-            originalName: attachment.fileName,
-            size: Number(attachment.fileSize || 0),
-            type: attachment.contentType || "application/octet-stream",
-            url: `#flowmint-attachment-${attachment.attachmentId}`,
-          }));
-      } else if (component.type === "container") {
-        if (values?.[key] && typeof values[key] === "object") {
-          hydrateComponents(component.components || [], values[key]);
-        }
-      } else if (component.type === "datagrid" || component.type === "editgrid") {
-        if (Array.isArray(values?.[key])) {
-          values[key].forEach((row: any) =>
-            hydrateComponents(component.components || [], row));
-        }
-      } else {
-        hydrateComponents(component.components || [], values);
-        (component.columns || []).forEach((column: any) =>
-          hydrateComponents(column.components || [], values));
-        (component.rows || []).forEach((row: any[]) =>
-          row.forEach((cell: any) =>
-            hydrateComponents(cell.components || [], values)));
-      }
-    }
-  };
-  hydrateComponents(JSON.parse(detail.value?.schemaContent || "{}").components || [], hydrated);
-  return hydrated;
-};
 const handleFormAttachmentClick = (event: MouseEvent) => {
   const anchor = (event.target as HTMLElement | null)?.closest<HTMLAnchorElement>(
     'a[href^="#flowmint-attachment-"]',
@@ -113,14 +65,16 @@ const renderData = async (data: any) => {
   await nextTick();
   if (!formHost.value || !detail.value) return;
   const { Formio } = await import("@formio/js");
+  const schema = JSON.parse(detail.value.schemaContent || "{}");
+  const hydrated = hydrateAttachmentFields(data, schema.components || [], attachments.value);
   formInstance = await Formio.createForm(
     formHost.value,
-    JSON.parse(detail.value.schemaContent || "{}"),
+    schema,
     { readOnly: true, noAlerts: true, noDefaultSubmitButton: true },
   );
   const submission = {
     data: withFlowmintSystemFields(
-      hydrateAttachmentFields(data),
+      hydrated,
       detail.value.request?.documentNumber,
     ),
   };

@@ -727,9 +727,9 @@ public class FmTaskRuntimeLogicServiceImpl implements IFmTaskRuntimeLogicService
     private void updateTaskForm(FmTaskActionRequest request, FmFormData formData,
             FmFormVersion formVersion, String fieldPolicy, String account, Date now)
             throws ServiceException {
-        formSubmissionValidator.validate(formVersion.getSchemaContent(), request.formData());
-        taskFieldPolicyValidator.validateChanges(
-                fieldPolicy, parseData(formData.getDataContent()), request.formData());
+        var saved = parseData(formData.getDataContent());
+        formSubmissionValidator.validateUpdate(formVersion.getSchemaContent(), request.formData(), saved);
+        taskFieldPolicyValidator.validateChanges(fieldPolicy, saved, request.formData());
         formData.setDataContent(objectMapper.writeValueAsString(request.formData()));
         formData.setRevisionNo(formData.getRevisionNo() + 1);
         if ("RESUBMIT".equals(request.actionType())) {

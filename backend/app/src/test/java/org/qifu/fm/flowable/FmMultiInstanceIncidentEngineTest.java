@@ -25,6 +25,8 @@ import org.qifu.fm.dto.view.FmResolverPreviewView;
 import org.qifu.fm.entity.FmProcessVersion;
 import org.qifu.fm.entity.FmTaskAssignmentRule;
 import org.qifu.fm.entity.FmTaskPolicy;
+import org.qifu.fm.entity.FmTaskAction;
+import org.qifu.base.model.DefaultResult;
 import org.qifu.fm.logic.IFmRuntimeAuditLogicService;
 import org.qifu.fm.logic.impl.FmProcessDefLogicServiceImpl;
 import org.qifu.fm.service.IFmTaskActionService;
@@ -54,10 +56,11 @@ class FmMultiInstanceIncidentEngineTest {
         when(policies.findByVersion("T1", "P1", 1)).thenReturn(List.of(policy));
         when(rules.findByVersion("T1", "P1", 1)).thenReturn(List.of());
         when(incidents.record(any())).thenReturn("INC1");
+        IFmTaskActionService actions = mock(IFmTaskActionService.class);
         FmTaskAssignmentListener listener = spy(new FmTaskAssignmentListener(
                 rules, policies, resolver, mock(IFmRuntimeAuditLogicService.class),
                 incidents, mock(FmNotificationPublisher.class),
-                mock(IFmTaskActionService.class), new ObjectMapper()));
+                actions, new ObjectMapper()));
         doNothing().when(listener).notify(any());
 
         FmProcessDefLogicServiceImpl publisher = new FmProcessDefLogicServiceImpl(
@@ -100,13 +103,14 @@ class FmMultiInstanceIncidentEngineTest {
         try {
             engine.getRepositoryService().createDeployment()
                     .addString("miIncidentTest.bpmn20.xml", runtimeXml).deploy();
-            var instance = engine.getRuntimeService().startProcessInstanceByKey(
-                    "miIncidentTest", Map.of(
+            Map<String, Object> variables = Map.of(
                             "flowmintTenantId", "T1",
                             "flowmintProcessDefId", "P1",
                             "flowmintProcessVersionNo", 1,
                             "flowmintInitiatorAccount", "applicant",
-                            "flowmintFormDataId", "FD1"));
+                            "flowmintFormDataId", "FD1");
+            var instance = engine.getRuntimeService().startProcessInstanceByKey(
+                    "miIncidentTest", variables);
             var incidentTasks = engine.getTaskService().createTaskQuery()
                     .processInstanceId(instance.getId()).list();
             assertEquals(1, incidentTasks.size());
@@ -139,6 +143,47 @@ class FmMultiInstanceIncidentEngineTest {
                         .processInstanceId(instance.getId()).list();
                 assertEquals(1, nextTasks.size());
                 assertEquals("approval", nextTasks.getFirst().getTaskDefinitionKey());
+
+                rule.setResolverType("APPROVAL_AUTHORITY");
+                policy.setDuplicatePolicy("SKIP_ALREADY_APPROVED");
+                var candidates = List.of(new FmResolverCandidateView("E1", "alice", "Alice"),
+                        new FmResolverCandidateView("E2", "bob", "Bob"));
+                when(resolver.resolve(any(), any(), any())).thenReturn(
+                        new FmResolverPreviewView("approval", 1, "APPROVAL_AUTHORITY",
+                                "RESOLVED", "", candidates, true));
+                var history = new DefaultResult<List<FmTaskAction>>();
+                when(actions.selectListByParams(any(), any(), any())).thenReturn(history);
+                FmTaskAction alice = new FmTaskAction();
+                alice.setActorAccount("alice");
+                alice.setOutcome("APPROVED");
+                history.setValue(List.of(alice));
+                var partial = engine.getRuntimeService().startProcessInstanceByKey(
+                        "miIncidentTest", variables);
+                assertEquals(List.of("bob"), engine.getRuntimeService().getVariable(
+                        partial.getId(), FmTaskAssignmentListener.VARIABLE_MI_ACCOUNTS));
+                FmTaskAction bob = new FmTaskAction();
+                bob.setActorAccount("bob");
+                bob.setOutcome("APPROVED");
+                history.setValue(List.of(alice, bob));
+                var done = engine.getRuntimeService().startProcessInstanceByKey(
+                        "miIncidentTest", variables);
+                assertEquals(0, engine.getRuntimeService().createProcessInstanceQuery()
+                        .processInstanceId(done.getId()).count());
+                policy.setSelfApprovalPolicy("SKIP_TO_NEXT");
+                var selfVariables = new java.util.HashMap<>(variables);
+                selfVariables.put("flowmintInitiatorAccount", "alice");
+                var self = engine.getRuntimeService().startProcessInstanceByKey(
+                        "miIncidentTest", selfVariables);
+                assertEquals("approval__fmMiIncident", engine.getTaskService().createTaskQuery()
+                        .processInstanceId(self.getId()).singleResult().getTaskDefinitionKey());
+
+                when(resolver.resolve(any(), any(), any())).thenReturn(
+                        new FmResolverPreviewView("approval", 1, "APPROVAL_AUTHORITY",
+                                "RESOLVED", "", candidates, false));
+                var incomplete = engine.getRuntimeService().startProcessInstanceByKey(
+                        "miIncidentTest", variables);
+                assertEquals("approval__fmMiIncident", engine.getTaskService().createTaskQuery()
+                        .processInstanceId(incomplete.getId()).singleResult().getTaskDefinitionKey());
             }
         } finally {
             engine.close();

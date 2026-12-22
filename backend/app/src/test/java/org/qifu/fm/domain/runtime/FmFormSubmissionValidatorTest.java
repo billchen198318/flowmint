@@ -12,6 +12,46 @@ import org.qifu.base.exception.ServiceException;
 import tools.jackson.databind.ObjectMapper;
 
 class FmFormSubmissionValidatorTest {
+    private static final String APPLICANT_SCHEMA = """
+            {"components":[{"type":"columns","columns":[{"components":[
+              {"type":"select","key":"applicantAccount","dataSrc":"values",
+               "data":{"values":[{"label":"","value":""}]},"validate":{"required":true}},
+              {"type":"select","key":"applicantAssignmentId","dataSrc":"values",
+               "data":{"values":[]},"validate":{"required":true}}
+            ]}]}]}
+            """;
+
+    @Test
+    void dynamicApplicantSelectionsRequireVerifiedIdentity() {
+        Map<String, Object> data = Map.of("applicantAccount", "alice", "applicantAssignmentId", "a1");
+        assertDoesNotThrow(() -> validator.validate(APPLICANT_SCHEMA, data, "alice", "a1"));
+        assertThrows(ServiceException.class, () -> validator.validate(APPLICANT_SCHEMA, data));
+        assertThrows(ServiceException.class, () -> validator.validate(APPLICANT_SCHEMA, data, "bob", "a1"));
+        assertThrows(ServiceException.class, () -> validator.validate(APPLICANT_SCHEMA, data, "alice", "a2"));
+        assertThrows(ServiceException.class, () -> validator.validate(APPLICANT_SCHEMA,
+                Map.of("applicantAccount", "alice"), "alice", "a1"));
+    }
+
+    @Test
+    void editsCannotReplaceTheSavedAssignment() {
+        Map<String, Object> saved = Map.of("applicantAccount", "alice", "applicantAssignmentId", "a1");
+        assertDoesNotThrow(() -> validator.validateUpdate(APPLICANT_SCHEMA, saved, saved));
+        assertThrows(ServiceException.class, () -> validator.validateUpdate(APPLICANT_SCHEMA,
+                Map.of("applicantAccount", "alice", "applicantAssignmentId", "a2"), saved));
+    }
+
+    @Test
+    void applicantSelectionsDoNotRelaxOtherChoices() {
+        Map<String, Object> data = Map.of("applicantAccount", "alice", "applicantAssignmentId", "a1");
+        String fixed = APPLICANT_SCHEMA.replace("\"values\":[]", "\"values\":[{\"value\":\"a2\"}]");
+        assertThrows(ServiceException.class, () -> validator.validate(fixed, data, "alice", "a1"));
+        String unrelated = APPLICANT_SCHEMA.replace("applicantAccount", "supplier");
+        assertThrows(ServiceException.class, () -> validator.validate(unrelated,
+                Map.of("supplier", "alice", "applicantAssignmentId", "a1"), "alice", "a1"));
+        String nested = "{\"components\":[{\"type\":\"container\",\"key\":\"other\","
+                + APPLICANT_SCHEMA.trim().substring(1) + "]}";
+        assertThrows(ServiceException.class, () -> validator.validate(nested, Map.of("other", data), "alice", "a1"));
+    }
 
     private static final String SCHEMA = """
             {"components":[

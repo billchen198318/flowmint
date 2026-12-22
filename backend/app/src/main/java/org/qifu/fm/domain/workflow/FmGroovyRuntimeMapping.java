@@ -119,7 +119,8 @@ public final class FmGroovyRuntimeMapping {
         FmGroovyContractJson.object(mergedJson);
         if (!written.isEmpty()) {
             Map<String, Object> data = JSON.convertValue(merged, new TypeReference<Map<String, Object>>() { });
-            validator.validate(formSchema, data);
+            validator.validateUpdate(formSchema, data, JSON.convertValue(
+                    FmGroovyContractJson.object(savedFormJson), new TypeReference<Map<String, Object>>() { }));
         }
         return new ApplyPlan(mergedJson, !written.isEmpty(), written,
                 FmGroovyContractJson.sha256(FmGroovyContractJson.canonical(result)));
