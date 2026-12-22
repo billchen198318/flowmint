@@ -12,10 +12,13 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.qifu.base.model.DefaultResult;
+import org.qifu.fm.dto.view.FmResolverPreviewView;
 import org.qifu.fm.entity.FmEmployee;
 import org.qifu.fm.entity.FmEmployeeOrgAssignment;
 import org.qifu.fm.entity.FmOrgUnitHead;
 import org.qifu.fm.entity.FmOrgUnitVersion;
+import org.qifu.fm.entity.FmTaskAssignmentRule;
+import org.qifu.fm.entity.FmTaskPolicy;
 import org.qifu.fm.entity.FmTenantAccount;
 import org.qifu.fm.service.IFmEmployeeOrgAssignmentService;
 import org.qifu.fm.service.IFmEmployeeService;
@@ -92,6 +95,106 @@ class FmManagerSourceResolverTest {
         assertNull(resolver.managerAssignment("tenant", applicant));
         applicant.setManagerSource("NONE");
         assertNull(resolver.managerAssignment("tenant", applicant));
+    }
+
+    @Test
+    void skipSelfStopsAtFirstOtherHead() throws Exception {
+        assertEquals("boss", head(Map.of("own", "boss"), Map.of(), "SKIP_TO_NEXT", "ASSIGNEE")
+                .candidates().getFirst().account());
+        assertEquals("boss", head(Map.of("own", "me", "parent", "boss"),
+                Map.of("own", "parent"), "SKIP_TO_NEXT", "ASSIGNEE").candidates().getFirst().account());
+    }
+
+    @Test
+    void skipsRepeatedSelfAndVacantAncestor() throws Exception {
+        assertEquals("boss", head(Map.of("own", "me", "parent", "me", "root", "boss"),
+                Map.of("own", "parent", "parent", "vacant", "vacant", "root"),
+                "SKIP_TO_NEXT", "ASSIGNEE").candidates().getFirst().account());
+    }
+
+    @Test
+    void noEligibleHeadDoesNotResolveToInitiator() throws Exception {
+        assertEquals("NOT_FOUND", head(Map.of("own", "me"), Map.of(),
+                "SKIP_TO_NEXT", "ASSIGNEE").resultStatus());
+        assertEquals("NOT_FOUND", head(Map.of("parent", "boss"), Map.of("own", "parent"),
+                "SKIP_TO_NEXT", "ASSIGNEE").resultStatus());
+        assertEquals("ERROR", head(Map.of("own", "me"), Map.of("own", "parent", "parent", "own"),
+                "SKIP_TO_NEXT", "ASSIGNEE").resultStatus());
+    }
+
+    @Test
+    void leavesOtherPoliciesAndMultiInstanceResolutionAlone() throws Exception {
+        var heads = Map.of("own", "me", "parent", "boss");
+        var parents = Map.of("own", "parent");
+        for (String policy : List.of("ALLOW", "INCIDENT", "REQUIRE_ALTERNATE")) {
+            assertEquals("me", head(heads, parents, policy, "ASSIGNEE").candidates().getFirst().account());
+        }
+        assertEquals("me", head(heads, parents, "SKIP_TO_NEXT", "ALL").candidates().getFirst().account());
+    }
+
+    @Test
+    void fallbackCannotReintroduceTheApplicant() throws Exception {
+        var heads = Map.of("own", "me");
+        assertEquals("NOT_FOUND", head(heads, Map.of(), "SKIP_TO_NEXT", "ASSIGNEE", "me").resultStatus());
+        var resolved = head(heads, Map.of(), "SKIP_TO_NEXT", "ASSIGNEE", "me", "alternate");
+        assertEquals(1, resolved.candidates().size());
+        assertEquals("alternate", resolved.candidates().getFirst().account());
+    }
+
+    private FmResolverPreviewView head(Map<String, String> managers, Map<String, String> parents,
+            String selfPolicy, String mode, String... fallbackAccounts) throws Exception {
+        var employees = mock(IFmEmployeeService.class);
+        var assignments = mock(IFmEmployeeOrgAssignmentService.class);
+        var heads = mock(IFmOrgUnitHeadService.class);
+        var units = mock(IFmOrgUnitVersionService.class);
+        var memberships = mock(IFmTenantAccountService.class);
+        var resolver = new FmAssignmentResolverService(
+                employees, assignments, heads, units, null, null, null, null,
+                null, null, null, null, null, memberships, new ObjectMapper());
+        when(employees.selectListByParams(anyMap())).thenAnswer(call -> {
+            Map<String, Object> params = call.getArgument(0);
+            String id = (String) params.getOrDefault("employeeId", params.get("account"));
+            var employee = new FmEmployee();
+            employee.setEmployeeId(id);
+            employee.setAccount(id);
+            return result(List.of(employee));
+        });
+        when(memberships.selectListByParams(anyMap())).thenReturn(result(List.of(new FmTenantAccount())));
+        when(assignments.selectListByParams(anyMap())).thenReturn(result(List.of(assignment("a", "own", "me"))));
+        when(assignments.selectListByParams(anyMap(), anyString(), anyString())).thenAnswer(call -> {
+            Map<?, ?> params = call.getArgument(0);
+            return result(List.of(assignment("b", (String) params.get("orgUnitId"),
+                    (String) params.get("employeeId"))));
+        });
+        when(heads.selectListByParams(anyMap(), anyString(), anyString())).thenAnswer(call -> {
+            Map<?, ?> params = call.getArgument(0);
+            String employee = managers.get(params.get("orgUnitId"));
+            if (employee == null) return result(List.of());
+            var head = new FmOrgUnitHead();
+            head.setHeadType("HEAD");
+            head.setEmployeeId(employee);
+            return result(List.of(head));
+        });
+        when(units.selectListByParams(anyMap(), anyString(), anyString())).thenAnswer(call -> {
+            Map<?, ?> params = call.getArgument(0);
+            var unit = new FmOrgUnitVersion();
+            unit.setParentOrgUnitId(parents.get(params.get("orgUnitId")));
+            return result(List.of(unit));
+        });
+        var rule = new FmTaskAssignmentRule();
+        rule.setTenantId("tenant");
+        rule.setResolverType("INITIATOR_ORG_HEAD");
+        rule.setMaxResults(10);
+        if (fallbackAccounts.length > 0) {
+            rule.setFallbackConfig(new ObjectMapper().writeValueAsString(Map.of(
+                    "resolverType", "FIXED_ACCOUNT",
+                    "resolverConfig", Map.of("accounts", fallbackAccounts))));
+        }
+        rule.setRuleSeq(1);
+        var policy = new FmTaskPolicy();
+        policy.setAssignmentMode(mode);
+        policy.setSelfApprovalPolicy(selfPolicy);
+        return resolver.resolve(rule, "me", Map.of(), policy);
     }
 
     private static FmEmployeeOrgAssignment assignment(String id, String unit, String employeeId) {

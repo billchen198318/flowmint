@@ -27,6 +27,7 @@ import org.qifu.fm.entity.FmOrgUnitVersion;
 import org.qifu.fm.entity.FmOrgApprovalLevel;
 import org.qifu.fm.entity.FmOrgTitle;
 import org.qifu.fm.entity.FmTaskAssignmentRule;
+import org.qifu.fm.entity.FmTaskPolicy;
 import org.qifu.fm.entity.FmTenantAccount;
 import org.qifu.fm.service.IFmApprovalGroupMemberService;
 import org.qifu.fm.service.IFmApprovalGroupService;
@@ -112,6 +113,13 @@ public class FmAssignmentResolverService implements IFmAssignmentResolverService
             FmTaskAssignmentRule rule,
             String initiatorAccount,
             Map<String, Object> variables) throws ServiceException {
+        return resolve(rule, initiatorAccount, variables, null);
+    }
+
+    @Override
+    public FmResolverPreviewView resolve(
+            FmTaskAssignmentRule rule, String initiatorAccount,
+            Map<String, Object> variables, FmTaskPolicy policy) throws ServiceException {
         if (StringUtils.isBlank(initiatorAccount)) {
             return result(rule, "ERROR", "請選擇測試申請人", List.of());
         }
@@ -125,9 +133,22 @@ public class FmAssignmentResolverService implements IFmAssignmentResolverService
             return result(rule, "NOT_FOUND", "申請人沒有啟用中的主要部門配置", List.of());
         }
         Map<String, Object> safeVariables = variables == null ? Map.of() : variables;
-        FmResolverPreviewView resolved = resolveType(rule, assignment, safeVariables);
-        return "RESOLVED".equals(resolved.resultStatus())
-                ? resolved : resolveFallback(rule, initiator, resolved, safeVariables);
+        boolean skipOwnHead = IFmAssignmentResolverService.shouldSkipOwnHead(rule, policy);
+        FmResolverPreviewView resolved = skipOwnHead
+                ? nonSelfOrgHead(rule, assignment.getOrgUnitId(), initiatorAccount)
+                : resolveType(rule, assignment, safeVariables);
+        if ("RESOLVED".equals(resolved.resultStatus())) {
+            return resolved;
+        }
+        FmResolverPreviewView fallback = resolveFallback(rule, initiator, resolved, safeVariables);
+        if (!skipOwnHead || !"RESOLVED".equals(fallback.resultStatus())) {
+            return fallback;
+        }
+        var alternatives = fallback.candidates().stream()
+                .filter(candidate -> !initiatorAccount.equals(candidate.account())).toList();
+        return alternatives.isEmpty()
+                ? result(rule, "NOT_FOUND", "備援規則未提供申請人以外的簽核人", List.of())
+                : result(rule, "RESOLVED", fallback.message(), alternatives);
     }
 
     private FmResolverPreviewView resolveType(FmTaskAssignmentRule rule,
@@ -715,6 +736,27 @@ public class FmAssignmentResolverService implements IFmAssignmentResolverService
         } catch (RuntimeException exception) {
             throw new ServiceException("Resolver 參數不是有效的 JSON");
         }
+    }
+
+    private FmResolverPreviewView nonSelfOrgHead(FmTaskAssignmentRule rule,
+            String unitId, String initiatorAccount) throws ServiceException {
+        Set<String> visited = new HashSet<>();
+        while (StringUtils.isNotBlank(unitId)) {
+            if (!visited.add(unitId)) {
+                return result(rule, "ERROR", "組織階層存在循環，無法解析上級主管", List.of());
+            }
+            FmResolverPreviewView head = orgUnitHead(rule, unitId);
+            if (!"RESOLVED".equals(head.resultStatus())) {
+                // A vacant home unit retains its configured fallback.
+                if (visited.size() == 1) return head;
+            } else if (!initiatorAccount.equals(head.candidates().getFirst().account())) {
+                return visited.size() == 1 ? head
+                        : result(rule, "RESOLVED", "已略過申請人本人，解析上級單位主管", head.candidates());
+            }
+            FmOrgUnitVersion unit = currentOrgUnit(rule.getTenantId(), unitId);
+            unitId = unit == null ? null : unit.getParentOrgUnitId();
+        }
+        return result(rule, "NOT_FOUND", "略過申請人本人後找不到有效上級主管", List.of());
     }
 
     private FmResolverPreviewView parentOrgUnitHead(

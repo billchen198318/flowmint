@@ -50,66 +50,66 @@ export const useRuntimeForm = (options: RuntimeFormOptions) => {
     await nextTick();
     const selectedForm = options.selectedForm.value;
     if (!formHost.value || !selectedForm) return;
-    const { Formio } = await import("@formio/js");
-    if (generation !== renderGeneration) return;
-    const schema = JSON.parse(selectedForm.schemaContent || "{}");
-    options.prepareAttachments(schema);
-    const createdForm = await Formio.createForm(formHost.value, schema, {
-      noAlerts: true,
-      noDefaultSubmitButton: true,
-    });
-    if (generation !== renderGeneration) {
-      createdForm?.destroy?.(true);
-      return;
-    }
-    formInstance = createdForm;
-    formInstance.submission = {
-      data: {
-        ...(formInstance.submission?.data || {}),
-        [FLOWMINT_SYSTEM_FIELDS.applicantAccount]:
-          options.applicantAccount.value.trim(),
-        [FLOWMINT_SYSTEM_FIELDS.documentNumber]: "",
-      },
-    };
-    options.refreshAttachmentFields();
-    formInstance.on?.("change", () => {
-      formDirty.value = true;
-      options.refreshAttachmentFields();
-    });
     try {
+      const { Formio } = await import("@formio/js");
+      if (generation !== renderGeneration) return;
+      const schema = JSON.parse(selectedForm.schemaContent || "{}");
+      options.prepareAttachments(schema);
+      const createdForm = await Formio.createForm(formHost.value, schema, {
+        noAlerts: true,
+        noDefaultSubmitButton: true,
+      });
+      if (generation !== renderGeneration) {
+        createdForm?.destroy?.(true);
+        return;
+      }
+      formInstance = createdForm;
+      formInstance.submission = {
+        data: {
+          ...(formInstance.submission?.data || {}),
+          [FLOWMINT_SYSTEM_FIELDS.applicantAccount]:
+            options.applicantAccount.value.trim(),
+          [FLOWMINT_SYSTEM_FIELDS.documentNumber]: "",
+        },
+      };
+      options.refreshAttachmentFields();
+      formInstance.on?.("change", () => {
+        formDirty.value = true;
+        options.refreshAttachmentFields();
+      });
       if (options.hasAttachmentFields()) {
         const created = await options.createUploadBatch(false);
         if (generation !== renderGeneration) return;
         if (!created) throw new Error("無法建立附件上傳 Session，請重試載入表單");
       }
-    let uiSchema: any = { engine: "FORMIO", version: 1 };
-    try {
-      uiSchema = JSON.parse(selectedForm.uiSchemaContent || "{}");
-    } catch {
-      // Published schema validity is enforced by the backend.
-    }
-    const script = await attachCustomJavascript({
-      scriptContent: selectedForm.customScriptContent || "",
-      form: formInstance,
-      tenantId: options.tenantId.value,
-      formId: selectedForm.formId,
-      formCode: selectedForm.formCode,
-      versionNo: selectedForm.formVersionNo,
-      mode: "RUNTIME_START",
-    });
-    if (generation !== renderGeneration) {
-      await script.detach();
-      return;
-    }
-    detachCustomJavascript = script.detach;
-    scriptRunner = script.run;
-    detachDataActionBridge = attachDataActionBridge(
-      formInstance,
-      options.tenantId.value,
-      uiSchema,
-      script.run,
-    );
-    formReady.value = true;
+      let uiSchema: any = { engine: "FORMIO", version: 1 };
+      try {
+        uiSchema = JSON.parse(selectedForm.uiSchemaContent || "{}");
+      } catch {
+        // Published schema validity is enforced by the backend.
+      }
+      const script = await attachCustomJavascript({
+        scriptContent: selectedForm.customScriptContent || "",
+        form: formInstance,
+        tenantId: options.tenantId.value,
+        formId: selectedForm.formId,
+        formCode: selectedForm.formCode,
+        versionNo: selectedForm.formVersionNo,
+        mode: "RUNTIME_START",
+      });
+      if (generation !== renderGeneration) {
+        await script.detach();
+        return;
+      }
+      detachCustomJavascript = script.detach;
+      scriptRunner = script.run;
+      detachDataActionBridge = attachDataActionBridge(
+        formInstance,
+        options.tenantId.value,
+        uiSchema,
+        script.run,
+      );
+      formReady.value = true;
     } catch (error) {
       if (generation !== renderGeneration) return;
       formError.value = error instanceof Error ? error.message : "表單初始化失敗，請重試";

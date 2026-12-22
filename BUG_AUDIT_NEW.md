@@ -2,6 +2,22 @@
 
 2026-12-20｜內部電子表單與簽核流程
 
+## 2026-12-22　A01 名片實測更新
+
+NEW-019、NEW-020 均已用 Playwright 實際送單重現。NEW-019 已套用 SQL 並以新單驗證，NEW-020 已修正後端並以名片新單驗證。原兩單皆為 `RUNNING`，目前任務無直接指派人或候選人。兩筆指派異常均為 `OPEN / RESOLVER_FAILED`，訊息為「套用自簽與重複簽核政策後沒有可指派的簽核人」。下方 12 月 20 日的分類為歷史紀錄。
+
+新單驗證不會自動復原既有異常。兩張原單均保留，尚未重派或結案。
+
+## NEW-021　公司名片申請頁空白，無法填寫或送出【已修正，2026-12-22】
+
+**重現方式**　在 A01 用 `tester` 或 `tiffany` 登入，從工作台進入申請中心，開啟公司名片申請流程。兩個帳號首次開啟及重新整理後都只看到標題，沒有欄位與送出按鈕。`/api/fm/requests/start/load` 回傳 HTTP 200、`success=Y`，瀏覽器報錯 `(s.rows || []).flatMap is not a function`。
+
+**原因**　名片單 V1 有 9 個多行文字欄位，其中「申請原因」的 `rows` 是數字 3。附件掃描將它當成表格列陣列，程式在呼叫 `Formio.createForm` 前中斷。原本掃描在錯誤處理範圍外，畫面也沒有重試提示。
+
+**修正**　[附件掃描與欄位展開](frontend-v-nx/composables/useRuntimeAttachments.ts) 共用表格列檢查，略過數字高度，保留表格內附件。[起單表單初始化](frontend-v-nx/composables/useRuntimeForm.ts) 將結構解析、附件掃描與表單建立納入既有錯誤提示和重試機制。
+
+**驗證**　正式建置成功，前端 32 項測試通過，包含[新增的兩項回歸測試](frontend-v-nx/tests/runtime-attachments.test.mjs)。以 Playwright 操作 Chrome 重測上述兩個帳號，均看到送出申請按鈕，且可填寫英文姓名和申請原因。此次填表驗收未送單。後續實際送單結果見 NEW-019、NEW-020。
+
 ## Codex 修正備註（2026-12-20）
 
 > **本輪僅限 NEW-017、NEW-010。其餘 18 項暫緩修正。** 除非使用者另行明確指定，請勿順帶修改暫緩項目的程式、流程配置或資料庫。下方的重現步驟、修正建議與驗收條件只供複核，完成兩項後即停止。
@@ -62,25 +78,33 @@ NEW-017 與 NEW-010 已完成，本輪結束。其餘 18 項維持暫緩。
 | 017 | 已修正，隔離測試通過 | 尚無真實前後兩次處理紀錄，不能稱為本庫已發生。 |
 | 018 | 現況不適用 | 未開平行加簽，也沒有加簽批次。 |
 
-### NEW-019　公司名片校稿指定申請人，政策卻排除本人　【暫緩修正】
+### NEW-019　公司名片校稿指定申請人，政策卻排除本人　【已修正，新單派送通過】
 
-**配置衝突｜不列程式修正。** 先由名片流程負責人確認本人校稿設定，保留其他關卡的自簽限制。
+**實測**　單號 `BC-A01-202612-000002`。申請人 `tester` 送單，主管 `fm00830` 與行政／品牌審查人員 `fm00820` 依序核准。流程進入 `applicantProofConfirmation` 後未指派給 `tester`，校稿無法繼續。
 
-**配置衝突，已用相同設定在 Java 方法重現。** 名片 V1 經 adminBrandReview 後進 applicantProofConfirmation。該關採 FORM_ACCOUNT_FIELD 讀 applicantAccount，最多 1 人，單人派送，自簽 SKIP_TO_NEXT，未設備援。表單腳本將申請人帳號寫入此欄。依[名片規格](backend/doc/31-公司名片申請單表單流程配置規劃.md#L174)，這一步應由本人確認。
+**已修正**　僅將名片校稿關卡的自簽政策從 `SKIP_TO_NEXT` 改為 `ALLOW`，保留 `FORM_ACCOUNT_FIELD` 與 `applicantAccount`。主管審核、行政審查及印製授權維持原政策。
+
+**重新匯入**　匯入原始 flowmint.sql 後，在同一個資料庫執行 [NEW-019 補丁](backend/doc/migrations/2026-12-22-new-019-business-card-proof.sql)。本機首次更新 1 筆，重跑 0 筆，兩次皆查得 ALLOW。補丁不含測試單。
+
+**修正後實測**　新單 BC-A01-202612-000003 由 tester 送出，fm00830 和 fm00820 依序核准。Playwright 確認 tester 收到並開啟校稿待辦，Flowable 指派人為 tester，無指派異常。驗證止於校稿待辦，未執行確認、退回或印製授權。
+
+**修正前配置與 Java 重現紀錄。** 名片 V1 經 adminBrandReview 後進 applicantProofConfirmation。該關採 FORM_ACCOUNT_FIELD 讀 applicantAccount，最多 1 人，單人派送，自簽 SKIP_TO_NEXT，未設備援。表單腳本將申請人帳號寫入此欄。依[名片規格](backend/doc/31-公司名片申請單表單流程配置規劃.md#L174)，這一步應由本人確認。
 
 以模擬的有效申請人及相同配置執行 [Resolver](backend/app/src/main/java/org/qifu/fm/domain/resolver/FmAssignmentResolverService.java#L510) 和[實際派送前選人方法](backend/app/src/main/java/org/qifu/fm/flowable/FmTaskAssignmentListener.java#L331)。先找到本人 1 人，移除後得到「套用自簽與重複簽核政策後沒有可指派的簽核人」。對照組僅在記憶體改成 ALLOW 即可解析。此結果限於走校稿分支，未執行整張單。
 
 **驗收**　本人可收到校稿待辦並確認或退回行政；主管審核及印製授權仍按各自政策處理。優先核對該節點設定，勿全域放寬自簽。
 
-### NEW-020　部門主管本人起單時，首關可能沒有下一位主管　【暫緩修正】
+### NEW-020　部門主管本人起單時，首關未指派上級主管　【已修正，名片新單派送通過】
 
-**待 UAT｜未確認程式責任。** 需區分流程規則選擇、備援設定及 SKIP_TO_NEXT 的預期行為。
+**實測**　單號 `BC-A01-202612-000001`。申請人 `tiffany` 是人力資源部主管，上級部門有有效主管 `fm00800`。首關 `departmentManagerApproval` 排除本人後，未派給 `fm00800`。請購單尚未實測。
 
-**配置與程式路徑吻合，待跑單。** 名片 departmentManagerApproval 及請購 departmentApproval 都用 INITIATOR_ORG_HEAD、SKIP_TO_NEXT，沒有備援。查到 34 名有效員工的主要任職部門與其正式主管部門相同，並有有效租戶帳號。這是可能符合條件的人數，不是異常筆數。
+**已修正**　限單一啟用規則、直接指派（ASSIGNEE），針對 `INITIATOR_ORG_HEAD` 搭配 `SKIP_TO_NEXT` 的主管自簽情境，若本部門唯一候選人是申請人，沿上級部門尋找有效主管。同一人兼任上級主管時繼續往上找。記錄已走訪的部門，遇到循環或無可用上級時依缺位政策處理，無備援則建立指派異常。預覽、正式派送與異常重試共用此解析邏輯。原部門無主管時仍走既有備援，備援不得重新指派給本人。
 
-[主管解析](backend/app/src/main/java/org/qifu/fm/domain/resolver/FmAssignmentResolverService.java#L805) 只回傳首位部門主管。[自簽過濾](backend/app/src/main/java/org/qifu/fm/flowable/FmTaskAssignmentListener.java#L346) 移除本人後不再向上尋找。若唯一候選人為本人，即使有上級也可能進入指派異常。[名片規格](backend/doc/31-公司名片申請單表單流程配置規劃.md#L189) 明訂此時應找下一級。請購同樣有此路徑，是否需要自動上尋須依其制度判定。
+**原配置複核。** 名片 departmentManagerApproval 及請購 departmentApproval 都用 INITIATOR_ORG_HEAD、SKIP_TO_NEXT，沒有備援。查到 34 名有效員工的主要任職部門與其正式主管部門相同，並有有效租戶帳號。這是可能符合條件的人數，不是異常筆數。
 
-**驗收**　選有上級的正式主管起名片單，確認第一關交給上級。一般員工仍送本部門主管。最高主管無上級的情境另依缺位政策處理。
+修正前，[主管解析](backend/app/src/main/java/org/qifu/fm/domain/resolver/FmAssignmentResolverService.java#L741) 只回傳首位部門主管。[自簽過濾](backend/app/src/main/java/org/qifu/fm/flowable/FmTaskAssignmentListener.java#L346) 移除本人後不再向上尋找。若唯一候選人為本人，即使有上級也可能進入指派異常。[名片規格](backend/doc/31-公司名片申請單表單流程配置規劃.md#L189) 明訂此時應找下一級。請購同樣有此路徑，是否需要自動上尋須依其制度判定。
+
+**修正後實測**　Playwright 使用 tiffany 送出名片單 BC-A01-202612-000004，申請明細與 Flowable 均確認首關直接指派給 fm00800，無指派異常。測試停在首關，未核准。原單 BC-A01-202612-000001 仍為 OPEN，未執行重試。後端 Fm*Test 共 655 項通過，包含一般員工、主管兼任、最高主管、循環、備援與會簽重試。此修正只需更新後端，不需 SQL 補丁。
 
 ---
 

@@ -1,0 +1,36 @@
+-- NEW-019 | MariaDB | 匯入 flowmint.sql 後，在相同資料庫執行。
+-- 只允許名片申請人確認自己的校稿。無須建立或修改任何測試單。
+-- 首次執行應更新 1 筆，重跑應為 0 筆。最後查詢應有 1 筆 ALLOW。
+-- 若查無資料或結果不是 ALLOW，請核對租戶、版本與派送規則。
+
+UPDATE fm_task_policy AS p
+JOIN fm_process_def AS d
+  ON d.TENANT_ID = p.TENANT_ID AND d.PROCESS_DEF_ID = p.PROCESS_DEF_ID
+JOIN fm_task_assignment_rule AS r
+  ON r.TENANT_ID = p.TENANT_ID AND r.PROCESS_DEF_ID = p.PROCESS_DEF_ID
+ AND r.PROCESS_VERSION_NO = p.PROCESS_VERSION_NO AND r.TASK_DEF_KEY = p.TASK_DEF_KEY
+SET p.SELF_APPROVAL_POLICY = 'ALLOW',
+    p.UUSERID = 'PATCH_NEW_019',
+    p.UDATE = CURRENT_TIMESTAMP(3)
+WHERE p.TENANT_ID = 'A01'
+  AND d.PROCESS_KEY = 'FM_BUSINESS_CARD_APPROVAL'
+  AND p.PROCESS_VERSION_NO = 1
+  AND p.TASK_DEF_KEY = 'applicantProofConfirmation'
+  AND p.ASSIGNMENT_MODE = 'ASSIGNEE'
+  AND p.SELF_APPROVAL_POLICY = 'SKIP_TO_NEXT'
+  AND r.STATUS = 'ACTIVE'
+  AND r.RESOLVER_TYPE = 'FORM_ACCOUNT_FIELD'
+  AND JSON_VALUE(r.RESOLVER_CONFIG, '$.fieldKey') = 'applicantAccount'
+  AND r.MAX_RESULTS = 1;
+
+SELECT ROW_COUNT() AS updated_rows;
+
+SELECT p.TENANT_ID, d.PROCESS_KEY, p.PROCESS_VERSION_NO, p.TASK_DEF_KEY,
+       p.SELF_APPROVAL_POLICY
+FROM fm_task_policy AS p
+JOIN fm_process_def AS d
+  ON d.TENANT_ID = p.TENANT_ID AND d.PROCESS_DEF_ID = p.PROCESS_DEF_ID
+WHERE p.TENANT_ID = 'A01'
+  AND d.PROCESS_KEY = 'FM_BUSINESS_CARD_APPROVAL'
+  AND p.PROCESS_VERSION_NO = 1
+  AND p.TASK_DEF_KEY = 'applicantProofConfirmation';
