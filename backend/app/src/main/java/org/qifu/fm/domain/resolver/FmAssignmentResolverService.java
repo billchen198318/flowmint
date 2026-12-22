@@ -203,6 +203,7 @@ public class FmAssignmentResolverService implements IFmAssignmentResolverService
                 .toList();
         Map<String, FmResolverCandidateView> candidates = new LinkedHashMap<>();
         int matchedRules = 0;
+        boolean complete = true;
         for (FmApprovalAuthorityRule authorityRule : authorityRules) {
             if (!conditionEvaluator.matches(authorityRule.getConditionConfig(), variables)) {
                 continue;
@@ -212,8 +213,15 @@ public class FmAssignmentResolverService implements IFmAssignmentResolverService
                     taskRule,
                     assignment,
                     authorityRule);
+            if (!"RESOLVED".equals(target.resultStatus()) || target.candidates().isEmpty()) {
+                complete = false;
+            }
             for (FmResolverCandidateView candidate : target.candidates()) {
+                if (StringUtils.isBlank(candidate.account())) {
+                    complete = false;
+                }
                 if (candidates.size() >= taskRule.getMaxResults()) {
+                    complete = false;
                     break;
                 }
                 candidates.putIfAbsent(candidate.employeeId(), candidate);
@@ -228,9 +236,10 @@ public class FmAssignmentResolverService implements IFmAssignmentResolverService
         if (candidates.isEmpty()) {
             return result(taskRule, "NOT_FOUND", "核決條件已命中，但找不到有效簽核人", List.of());
         }
-        return result(taskRule, "RESOLVED",
+        return new FmResolverPreviewView(taskRule.getTaskDefKey(), taskRule.getRuleSeq(),
+                taskRule.getResolverType(), "RESOLVED",
                 "已依核決權限「" + authority.getAuthorityName() + "」解析簽核人",
-                List.copyOf(candidates.values()));
+                List.copyOf(candidates.values()), complete);
     }
 
     private FmResolverPreviewView resolveAuthorityTarget(

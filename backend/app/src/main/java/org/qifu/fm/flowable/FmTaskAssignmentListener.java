@@ -104,7 +104,7 @@ public class FmTaskAssignmentListener implements TaskListener {
                     && task.getVariable(VARIABLE_MI_CANDIDATES) != null
                     ? savedMultiInstanceAssignment(task)
                     : resolveAssignment(context, task.getTaskDefinitionKey(), policy,
-                            task.getProcessInstanceId());
+                            task.getProcessInstanceId(), false);
             applyAssignment(task, policy, resolved.accounts());
             Date now = new Date();
             runtimeAuditService.recordAssignmentSnapshot(
@@ -152,7 +152,7 @@ public class FmTaskAssignmentListener implements TaskListener {
             RuntimeContext context = context(execution);
             FmTaskPolicy policy = policy(context, taskDefKey);
             return List.copyOf(resolveAssignment(context, taskDefKey, policy,
-                    execution.getProcessInstanceId()).accounts());
+                    execution.getProcessInstanceId(), true).accounts());
         } catch (ServiceException exception) {
             throw new FlowableException("FlowMint Multi-instance 指派失敗："
                     + exception.getMessage(), exception);
@@ -201,7 +201,7 @@ public class FmTaskAssignmentListener implements TaskListener {
             RuntimeContext context = context(execution);
             FmTaskPolicy policy = policy(context, taskDefKey);
             ResolvedAssignment resolved = resolveAssignment(context, taskDefKey,
-                    policy, execution.getProcessInstanceId());
+                    policy, execution.getProcessInstanceId(), true);
             List<String> accounts = List.copyOf(resolved.accounts());
             execution.setVariable(VARIABLE_MI_ACCOUNTS, accounts);
             execution.setVariable(VARIABLE_MI_CANDIDATES, resolved.candidates().stream()
@@ -289,7 +289,7 @@ public class FmTaskAssignmentListener implements TaskListener {
     }
 
     private ResolvedAssignment resolveAssignment(RuntimeContext context, String taskDefKey,
-            FmTaskPolicy policy, String processInstanceId)
+            FmTaskPolicy policy, String processInstanceId, boolean resolvingCollection)
             throws ServiceException {
         List<FmTaskAssignmentRule> rules = assignmentRuleService.findByVersion(
                 context.tenantId(),
@@ -304,6 +304,7 @@ public class FmTaskAssignmentListener implements TaskListener {
         Set<String> accounts = new LinkedHashSet<>();
         Map<String, FmResolverCandidateView> candidates = new java.util.LinkedHashMap<>();
         List<Map<String, Object>> resolutionPath = new ArrayList<>();
+        boolean authorityChainComplete = false;
         for (FmTaskAssignmentRule rule : rules) {
             FmResolverPreviewView resolved = rules.size() == 1
                     && IFmAssignmentResolverService.shouldSkipOwnHead(rule, policy)
@@ -312,6 +313,7 @@ public class FmTaskAssignmentListener implements TaskListener {
             if (!"RESOLVED".equals(resolved.resultStatus())) {
                 throw new ServiceException(resolved.message());
             }
+            authorityChainComplete = rules.size() == 1 && resolved.authorityChainComplete();
             for (FmResolverCandidateView candidate : resolved.candidates()) {
                 if (StringUtils.isNotBlank(candidate.account())) {
                     accounts.add(candidate.account());
@@ -328,10 +330,19 @@ public class FmTaskAssignmentListener implements TaskListener {
         if (accounts.isEmpty()) {
             throw new ServiceException("簽核人規則沒有解析出有效帳號");
         }
+        // Only a resolved authority chain can be exhausted by prior approvals.
+        boolean allowCompletedChain = resolvingCollection
+                && "SEQUENTIAL".equals(policy.getAssignmentMode())
+                && "SKIP_ALREADY_APPROVED".equals(policy.getDuplicatePolicy())
+                && authorityChainComplete
+                && "APPROVAL_AUTHORITY".equals(rules.getFirst().getResolverType())
+                && StringUtils.isBlank(rules.getFirst().getFallbackConfig())
+                && StringUtils.isNotBlank(processInstanceId)
+                && !accounts.contains(context.initiatorAccount());
         applySelfApprovalPolicy(policy, context.initiatorAccount(), accounts, candidates);
         applyDuplicatePolicy(policy, context.tenantId(), processInstanceId,
                 accounts, candidates);
-        if (accounts.isEmpty()) {
+        if (accounts.isEmpty() && !allowCompletedChain) {
             throw new ServiceException("套用自簽與重複簽核政策後沒有可指派的簽核人");
         }
         String resolverType = rules.size() == 1
@@ -383,7 +394,8 @@ public class FmTaskAssignmentListener implements TaskListener {
         }
         Set<String> excluded = new LinkedHashSet<>();
         if ("SKIP_ALREADY_APPROVED".equals(policy.getDuplicatePolicy())) {
-            approved.stream().map(FmTaskAction::getActorAccount)
+            approved.stream().filter(action -> "APPROVED".equals(action.getOutcome()))
+                    .map(FmTaskAction::getActorAccount)
                     .filter(StringUtils::isNotBlank).forEach(excluded::add);
         } else if ("MERGE_CONSECUTIVE".equals(policy.getDuplicatePolicy())) {
             String last = approved.getLast().getActorAccount();

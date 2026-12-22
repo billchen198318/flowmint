@@ -2,6 +2,26 @@
 
 2026-12-20｜內部電子表單與簽核流程
 
+## NEW-026　名片校稿已指派，申請人仍無法操作確認欄位【已修正，原單結案通過】
+
+2026-12-22，A01 重建資料庫後，tester 送出 BC-A01-202612-000001。fm00830 主管及 fm00820 行政審查通過後，申請人收到 applicantProofConfirmation 待辦。此處 NEW-019 指派已正常，但校稿決定與最終確認均為 disabled，不能選擇 CONFIRM 或勾選確認，未進入印製授權。
+
+**原因與修正**　fm_task_form_rule 將 proofDecision、finalProofConfirmed、proofComment 設為 EDIT，但 proofPanel 繼承預設 READ，Form.io 將父層停用狀態傳給所有子欄位。[欄位權限處理](frontend-v-nx/composables/useTaskFieldPolicy.ts) 已改為先檢查子欄位。含可編輯欄位的版面元件不再因預設 READ 鎖住整個區塊，明確設定的父層限制及其他欄位權限仍保留。無需 SQL 補丁。
+
+**驗證**　正式建置成功，前端 38 項測試通過，包含[新增 4 項權限測試](frontend-v-nx/tests/task-field-policy.test.mjs)。Playwright 重開原單，僅上述三個表單欄位可編輯。tester 選擇 CONFIRM 並勾選最終確認，fm00820e01 完成模擬印製授權。MariaDB 複查 2026-12-22 19:14:20 已 COMPLETED，Flowable 無殘留待辦、執行實例或指派異常。未實際印製。
+
+**另待確認**　申請印量 printQuantity 為 100，授權印量 authorizedQuantity 空白仍可結案。需釐清未另填時是否沿用申請印量。
+
+## NEW-027　請購財務核准時金額核決人清單為空，核准回滾【已修正，實際財務核准結案】
+
+2026-12-22，A01 重建後新單 PR-A01-202612-000001（舊資料庫也曾使用相同單號），流程 ID a01cd794-fdf7-11f1-a917-902e16ae3e2d。tester 申請辦公用品，OPEX、預算內，含稅 472.50、專案總額 600。主管 fm00830、總務 fm00820、採購 fm00610 均成功。fm00710 兩次確認財務核准皆在 amountApproval 的 multiInstanceAccounts 失敗，財務核准未寫入，原待辦保留。
+
+[派送程式](backend/app/src/main/java/org/qifu/fm/flowable/FmTaskAssignmentListener.java#L331) 原本將「核決人全已簽過」也當成無人可派。本單未滿 50,000 元，命中第一條核決規則即停止，經理 fm00830 已在部門關核准。
+
+依 SKIP_ALREADY_APPROVED 政策，單一且無備援的 APPROVAL_AUTHORITY 依序簽核，在核決名單完整、非空且不含申請人的前提下，若所有人於同租戶同流程已有 APPROVE 且結果為 APPROVED，允許 Flowable 略過重複關卡。仍有人未簽就保留其待辦。缺人或清單截斷時不允許用這項例外放行。NEW-008 部分解析成功且還有人可派的情況仍另案追蹤。只改 Java，無需 SQL patch。
+
+2026-12-22 用 Playwright 由 fm00710 在原單按下核准並確認送出。MariaDB 查得財務核准 1 筆，沒有重複的金額核決，19:21:54 結案，待辦、執行中節點與指派異常各 0 筆。之後補上清單完整性防護，以 Flowable 引擎測試模擬完整、部分已簽、自簽及解析不完整情境，未另發新單。
+
 ## NEW-025　請購單主管核准時提示申請人姓名必填【已修正，主管實際核准通過】
 
 在 A01 用 fm00830 開啟 PR-A01-202612-000001，選核准、輸入意見並確認送出。畫面顯示「申請人姓名 is required」，沒有發出 /tasks/action 請求。資料庫 fm_form_data 已保存 applicantName 為林冠宇。簽核模式未載入員工選項，但 onFieldChange 仍從空清單查找申請人，將姓名覆寫為空白。

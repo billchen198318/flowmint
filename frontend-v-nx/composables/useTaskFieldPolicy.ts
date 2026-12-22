@@ -5,6 +5,8 @@ interface FieldPolicy {
   fields?: Record<string, FieldAccess>;
 }
 
+const layoutTypes = new Set(["columns", "fieldset", "panel", "table", "tabs", "well"]);
+
 const normalize = (value: unknown): FieldAccess => {
   const access = String(value || "READ").toUpperCase();
   return ["HIDDEN", "READ", "EDIT", "NONE"].includes(access)
@@ -21,8 +23,9 @@ export const applyTaskFieldPolicy = (schema: any, content?: string) => {
   }
   const defaultAccess = normalize(policy.default);
   const fields = policy.fields || {};
-  const visit = (components: any[] = [], gridPrefix = "") => {
-    if (!Array.isArray(components)) return;
+  const visit = (components: any[] = [], gridPrefix = ""): boolean => {
+    if (!Array.isArray(components)) return false;
+    let editable = false;
     for (const component of components) {
       const fieldPath = gridPrefix && component.key
         ? `${gridPrefix}.${component.key}`
@@ -37,21 +40,32 @@ export const applyTaskFieldPolicy = (schema: any, content?: string) => {
       const access = normalize(
         fields[fieldPath] || (hasEditableGridChild ? "EDIT" : defaultAccess),
       );
-      if (component.key) {
-        component.hidden = access === "HIDDEN" || access === "NONE";
-        component.disabled = access !== "EDIT";
-      }
-      visit(component.components, nestedGridPrefix);
+      let editableChild = visit(component.components, nestedGridPrefix);
       if (Array.isArray(component.columns)) {
-        for (const column of component.columns) visit(column.components, gridPrefix);
+        for (const column of component.columns) {
+          if (visit(column.components, gridPrefix)) editableChild = true;
+        }
       }
       if (Array.isArray(component.rows)) {
         for (const row of component.rows) {
           if (!Array.isArray(row)) continue;
-          for (const cell of row) visit(cell.components, gridPrefix);
+          for (const cell of row) {
+            if (visit(cell.components, gridPrefix)) editableChild = true;
+          }
         }
       }
+      // Form.io propagates a disabled layout to every descendant, including EDIT fields.
+      const layout = layoutTypes.has(component.type);
+      if (component.key) {
+        const allowChild = layout && editableChild && access === "READ" && !Object.hasOwn(fields, fieldPath);
+        component.hidden = access === "HIDDEN" || access === "NONE";
+        component.disabled = access !== "EDIT" && !allowChild;
+      }
+      if (!component.hidden && !component.disabled && (layout ? editableChild : access === "EDIT")) {
+        editable = true;
+      }
     }
+    return editable;
   };
   visit(schema?.components);
   return schema;
