@@ -192,7 +192,9 @@ public class FmDataActionTaskDelegate implements JavaDelegate {
                 formVersionService.selectListByParams(versionParams).getValue(), List.of());
         FmFormVersion version = versions.stream().findFirst()
                 .orElseThrow(() -> new ServiceException("找不到 System Task 對應的表單版本"));
-        formSubmissionValidator.validate(version.getSchemaContent(), data);
+        Map<String, Object> previousData = formData.getDataContent() == null ? Map.of()
+                : objectMapper.readValue(formData.getDataContent(), new TypeReference<>() { });
+        formSubmissionValidator.validateUpdate(version.getSchemaContent(), data, previousData);
         int expectedLockVersion = Objects.requireNonNullElse(formData.getLockVersion(), 0);
         String content = objectMapper.writeValueAsString(data);
         int updated = formDataService.updateDataContent(tenantId, formDataId,

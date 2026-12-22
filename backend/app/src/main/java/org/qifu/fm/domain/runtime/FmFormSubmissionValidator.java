@@ -36,6 +36,19 @@ public class FmFormSubmissionValidator {
 
     public void validate(String schemaContent, Map<String, Object> formData)
             throws ServiceException {
+        validate(schemaContent, formData, null, null);
+    }
+
+    // On edits, only the identity already verified at submission is trusted.
+    public void validateUpdate(String schemaContent, Map<String, Object> formData,
+            Map<String, Object> saved) throws ServiceException {
+        validate(schemaContent, formData,
+                saved.get(FmSystemFormFields.APPLICANT_ACCOUNT) instanceof String account ? account : null,
+                saved.get(FmSystemFormFields.APPLICANT_ASSIGNMENT_ID) instanceof String id ? id : null);
+    }
+
+    public void validate(String schemaContent, Map<String, Object> formData,
+            String verifiedAccount, String verifiedAssignmentId) throws ServiceException {
         if (StringUtils.isBlank(schemaContent) || formData == null) {
             throw new ServiceException("表單 Schema 或送出資料不可為空");
         }
@@ -45,7 +58,8 @@ public class FmFormSubmissionValidator {
             throw new ServiceException("已發布表單的 Form.io Schema 格式錯誤");
         }
         List<String> errors = new ArrayList<>();
-        validateScope(components, formData, "", errors);
+        validateScope(components, formData, "", errors,
+                new Applicant(verifiedAccount, verifiedAssignmentId));
         if (!errors.isEmpty()) {
             throw new ServiceException("表單資料驗證失敗：" + String.join("；", errors));
         }
@@ -60,14 +74,14 @@ public class FmFormSubmissionValidator {
     }
 
     private void validateComponents(JsonNode components, Map<String, Object> data,
-            String parentPath, List<String> errors) {
+            String parentPath, List<String> errors, Applicant applicant) {
         for (JsonNode component : components) {
-            validateComponent(component, data, parentPath, errors);
+            validateComponent(component, data, parentPath, errors, applicant);
         }
     }
 
     private void validateScope(JsonNode components, Map<String, Object> data,
-            String parentPath, List<String> errors) {
+            String parentPath, List<String> errors, Applicant applicant) {
         Set<String> declaredKeys = new java.util.HashSet<>();
         collectScopeKeys(components, declaredKeys);
         for (String key : data.keySet()) {
@@ -78,7 +92,7 @@ public class FmFormSubmissionValidator {
                 errors.add(path + " 不是 Schema 宣告的欄位");
             }
         }
-        validateComponents(components, data, parentPath, errors);
+        validateComponents(components, data, parentPath, errors, applicant);
     }
 
     private void collectScopeKeys(JsonNode components, Set<String> keys) {
@@ -105,7 +119,7 @@ public class FmFormSubmissionValidator {
     }
 
     private void validateComponent(JsonNode component, Map<String, Object> data,
-            String parentPath, List<String> errors) {
+            String parentPath, List<String> errors, Applicant applicant) {
         String key = component.path("key").asString("");
         String type = component.path("type").asString("");
         Object value = StringUtils.isBlank(key) ? null : data.get(key);
@@ -114,7 +128,7 @@ public class FmFormSubmissionValidator {
         validateLegacyCustomRule(component, data, value, path, errors);
 
         if (!isLayout(type) && component.path("input").asBoolean(true)) {
-            validateValue(component, value, path, errors);
+            validateValue(component, value, path, errors, applicant);
         }
         if ("container".equals(type)) {
             if (!isEmpty(value) && !(value instanceof Map<?, ?>)) {
@@ -122,7 +136,7 @@ public class FmFormSubmissionValidator {
                 return;
             }
             if (value instanceof Map<?, ?> nested) {
-                validateScope(component.path("components"), stringMap(nested), path, errors);
+                validateScope(component.path("components"), stringMap(nested), path, errors, null);
             }
             return;
         }
@@ -138,7 +152,7 @@ public class FmFormSubmissionValidator {
             for (Object row : rows) {
                 if (row instanceof Map<?, ?> nested) {
                     validateScope(component.path("components"), stringMap(nested),
-                            path + "[" + index + "]", errors);
+                            path + "[" + index + "]", errors, null);
                 } else {
                     errors.add(path + "[" + index + "] 必須為物件");
                 }
@@ -146,7 +160,7 @@ public class FmFormSubmissionValidator {
             }
             return;
         }
-        validateNestedLayout(component, data, parentPath, errors);
+        validateNestedLayout(component, data, parentPath, errors, applicant);
     }
 
     private void validateLegacyCustomRule(JsonNode component, Map<String, Object> data,
@@ -182,20 +196,20 @@ public class FmFormSubmissionValidator {
     }
 
     private void validateNestedLayout(JsonNode component, Map<String, Object> data,
-            String parentPath, List<String> errors) {
-        validateComponents(component.path("components"), data, parentPath, errors);
+            String parentPath, List<String> errors, Applicant applicant) {
+        validateComponents(component.path("components"), data, parentPath, errors, applicant);
         for (JsonNode column : component.path("columns")) {
-            validateComponents(column.path("components"), data, parentPath, errors);
+            validateComponents(column.path("components"), data, parentPath, errors, applicant);
         }
         for (JsonNode row : component.path("rows")) {
             for (JsonNode cell : row) {
-                validateComponents(cell.path("components"), data, parentPath, errors);
+                validateComponents(cell.path("components"), data, parentPath, errors, applicant);
             }
         }
     }
 
     private void validateValue(JsonNode component, Object value, String path,
-            List<String> errors) {
+            List<String> errors, Applicant applicant) {
         JsonNode rules = component.path("validate");
         if (rules.path("required").asBoolean(false) && isEmpty(value)) {
             errors.add(label(component, path) + " 為必填");
@@ -228,15 +242,15 @@ public class FmFormSubmissionValidator {
                 return;
             }
             for (Object item : values) {
-                validateScalar(component, rules, item, path, errors);
+                validateScalar(component, rules, item, path, errors, null);
             }
             return;
         }
-        validateScalar(component, rules, value, path, errors);
+        validateScalar(component, rules, value, path, errors, applicant);
     }
 
     private void validateScalar(JsonNode component, JsonNode rules, Object value,
-            String path, List<String> errors) {
+            String path, List<String> errors, Applicant applicant) {
         String type = component.path("type").asString("");
         String name = label(component, path);
         if (("number".equals(type) || "currency".equals(type)) && !(value instanceof Number)) {
@@ -252,7 +266,8 @@ public class FmFormSubmissionValidator {
             return;
         }
         if (("select".equals(type) || "radio".equals(type))
-                && hasFixedChoices(component) && !matchesFixedChoice(component, value)) {
+                && hasFixedChoices(component) && !matchesFixedChoice(component, value)
+                && !matchesApplicantChoice(component, value, applicant)) {
             errors.add(name + " 不是允許的選項");
             return;
         }
@@ -262,6 +277,28 @@ public class FmFormSubmissionValidator {
         if (value instanceof String text) {
             validateText(component, rules, text, name, errors);
         }
+    }
+
+    private record Applicant(String account, String assignmentId) {}
+
+    private boolean matchesApplicantChoice(JsonNode component, Object value, Applicant applicant) {
+        if (applicant == null || !"select".equals(component.path("type").asString())
+                || !(value instanceof String text) || StringUtils.isBlank(text)) {
+            return false;
+        }
+        // Form.io persists an empty option before Data Actions populate these two selects.
+        JsonNode choices = fixedChoices(component);
+        if (!choices.isArray() || choices.size() > 1) {
+            return false;
+        }
+        if (choices.size() == 1 && !"".equals(choices.get(0).path("value").asString(null))) {
+            return false;
+        }
+        return switch (component.path("key").asString("")) {
+            case FmSystemFormFields.APPLICANT_ACCOUNT -> text.equals(applicant.account());
+            case FmSystemFormFields.APPLICANT_ASSIGNMENT_ID -> text.equals(applicant.assignmentId());
+            default -> false;
+        };
     }
 
     private boolean hasFixedChoices(JsonNode component) {

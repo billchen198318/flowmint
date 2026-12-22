@@ -13,6 +13,60 @@ const ALLOWED_FILE_TYPES = [
   ".zip", ".7z", ".rar",
 ];
 
+// Form.io uses numeric rows for textarea height and nested arrays for tables.
+const tableCells = (rows: unknown): any[] =>
+  Array.isArray(rows) ? rows.filter(Array.isArray).flat() : [];
+
+export const hydrateAttachmentFields = (data: any, components: any[], attachments: any[]) => {
+  const hydrated = JSON.parse(JSON.stringify(data || {}));
+  const attachmentsByField = attachments.reduce(
+    (groups: Record<string, any[]>, attachment: any) => {
+      (groups[attachment.fieldKey] ||= []).push(attachment);
+      return groups;
+    },
+    {},
+  );
+  const hydrateComponents = (components: any[], values: any) => {
+    if (!values || typeof values !== "object") return;
+    for (const component of components || []) {
+      const key = component.key;
+      if (component.type === "file") {
+        const stored = values?.[key];
+        const storedIds = (Array.isArray(stored) ? stored : stored ? [stored] : [])
+          .map((item: any) => typeof item === "string" ? item : item?.attachmentId);
+        values[key] = (attachmentsByField[key] || [])
+          .filter((attachment: any) => storedIds.includes(attachment.attachmentId))
+          .map((attachment: any) => ({
+            storage: "url",
+            name: attachment.fileName,
+            originalName: attachment.fileName,
+            size: Number(attachment.fileSize || 0),
+            type: attachment.contentType || "application/octet-stream",
+            url: `#flowmint-attachment-${attachment.attachmentId}`,
+          }));
+      } else if (component.type === "container") {
+        if (values?.[key] && typeof values[key] === "object") {
+          hydrateComponents(component.components || [], values[key]);
+        }
+      } else if (component.type === "datagrid" || component.type === "editgrid") {
+        if (Array.isArray(values?.[key])) {
+          values[key].forEach((row: any) =>
+            hydrateComponents(component.components || [], row));
+        }
+      } else {
+        hydrateComponents(component.components || [], values);
+        (component.columns || []).forEach((column: any) =>
+          hydrateComponents(column.components || [], values));
+        for (const cell of tableCells(component.rows)) {
+          hydrateComponents(cell?.components || [], values);
+        }
+      }
+    }
+  };
+  hydrateComponents(components, hydrated);
+  return hydrated;
+};
+
 export const useRuntimeAttachments = (options: RuntimeAttachmentOptions) => {
   const attachmentFields = ref<any[]>([]);
   const attachmentFiles = ref<Record<string, any[]>>({});
@@ -44,10 +98,6 @@ export const useRuntimeAttachments = (options: RuntimeAttachmentOptions) => {
     uploadBatchExpiresDate.value = "";
     uploadingField.value = "";
   };
-
-  // Form.io uses numeric rows for textarea height and nested arrays for tables.
-  const tableCells = (rows: unknown): any[] =>
-    Array.isArray(rows) ? rows.filter(Array.isArray).flat() : [];
 
   const fileComponents = (components: any[] = []): any[] =>
     components.flatMap((item: any) => [

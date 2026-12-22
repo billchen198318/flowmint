@@ -396,17 +396,21 @@ public class FmProcessRuntimeLogicServiceImpl
         requireExpectedProcessVersion(command, processVersion);
         ensureFormBound(command, processVersion);
         FmFormVersion formVersion = publishedFormVersion(command);
-        formSubmissionValidator.validate(formVersion.getSchemaContent(), command.formData());
         FmEmployee applicant = activeApplicant(command.tenantId(), command.applicantAccount());
         validateTenantMembership(command.tenantId(), starterAccount);
         activeApplicant(command.tenantId(), starterAccount);
         authorizeProxy(
                 command.tenantId(), command.processDefId(),
                 command.applicantAccount(), starterAccount);
+        if (!starterAccount.equals(applicant.getAccount())) {
+            validateTenantMembership(command.tenantId(), applicant.getAccount());
+        }
         FmEmployeeOrgAssignment assignment = selectedOrPrimaryAssignment(
                 command.tenantId(),
                 applicant,
                 command.formData());
+        formSubmissionValidator.validate(formVersion.getSchemaContent(), command.formData(),
+                applicant.getAccount(), assignment.getEmployeeOrgAssignmentId());
         authorizeStart(
                 command.tenantId(), command.processDefId(),
                 processVersion, applicant);
