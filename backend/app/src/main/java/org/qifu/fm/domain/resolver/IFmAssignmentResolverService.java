@@ -5,6 +5,7 @@ import java.util.Map;
 import org.qifu.base.exception.ServiceException;
 import org.qifu.fm.dto.view.FmResolverPreviewView;
 import org.qifu.fm.entity.FmTaskAssignmentRule;
+import org.qifu.fm.entity.FmTaskPolicy;
 
 public interface IFmAssignmentResolverService {
 
@@ -16,4 +17,14 @@ public interface IFmAssignmentResolverService {
             FmTaskAssignmentRule rule,
             String initiatorAccount,
             Map<String, Object> variables) throws ServiceException;
+
+    static boolean shouldSkipOwnHead(FmTaskAssignmentRule rule, FmTaskPolicy policy) {
+        return "INITIATOR_ORG_HEAD".equals(rule.getResolverType())
+                && policy != null && "ASSIGNEE".equals(policy.getAssignmentMode())
+                && "SKIP_TO_NEXT".equals(policy.getSelfApprovalPolicy());
+    }
+
+    FmResolverPreviewView resolve(
+            FmTaskAssignmentRule rule, String initiatorAccount,
+            Map<String, Object> variables, FmTaskPolicy policy) throws ServiceException;
 }

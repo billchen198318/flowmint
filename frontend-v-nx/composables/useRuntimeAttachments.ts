@@ -45,14 +45,17 @@ export const useRuntimeAttachments = (options: RuntimeAttachmentOptions) => {
     uploadingField.value = "";
   };
 
+  // Form.io uses numeric rows for textarea height and nested arrays for tables.
+  const tableCells = (rows: unknown): any[] =>
+    Array.isArray(rows) ? rows.filter(Array.isArray).flat() : [];
+
   const fileComponents = (components: any[] = []): any[] =>
     components.flatMap((item: any) => [
       ...(item.type === "file" ? [item] : []),
       ...fileComponents(item.components || []),
       ...(item.columns || []).flatMap((column: any) =>
         fileComponents(column.components || [])),
-      ...(item.rows || []).flatMap((row: any[]) =>
-        row.flatMap((cell: any) => fileComponents(cell.components || []))),
+      ...tableCells(item.rows).flatMap(cell => fileComponents(cell?.components || [])),
     ]);
 
   const fieldId = (path: (string | number)[]) => path.map(String).join(".");
@@ -92,9 +95,8 @@ export const useRuntimeAttachments = (options: RuntimeAttachmentOptions) => {
         ...expandFileFields(item.components || [], data, parent),
         ...(item.columns || []).flatMap((column: any) =>
           expandFileFields(column.components || [], data, parent)),
-        ...(item.rows || []).flatMap((row: any[]) =>
-          row.flatMap((cell: any) =>
-            expandFileFields(cell.components || [], data, parent))),
+        ...tableCells(item.rows).flatMap(cell =>
+          expandFileFields(cell?.components || [], data, parent)),
       ];
     });
 

@@ -648,10 +648,15 @@ public class FmProcessDefLogicServiceImpl implements IFmProcessDefLogicService {
         FmProcessVersion version = processVersionService.selectByPrimaryKey(command.versionOid())
                 .getValueEmptyThrowMessage();
         tenantAccessGuard.requireAccess(version.getTenantId());
-        List<FmResolverPreviewView> previews = assignmentRules(version).stream()
-                .filter(rule -> "ACTIVE".equals(rule.getStatus()))
+        List<FmTaskAssignmentRule> activeRules = assignmentRules(version).stream()
+                .filter(rule -> "ACTIVE".equals(rule.getStatus())).toList();
+        var counts = activeRules.stream().collect(Collectors.groupingBy(
+                FmTaskAssignmentRule::getTaskDefKey, Collectors.counting()));
+        var policies = taskPolicies(version).stream().collect(Collectors.toMap(
+                FmTaskPolicy::getTaskDefKey, policy -> policy));
+        List<FmResolverPreviewView> previews = activeRules.stream()
                 .map(rule -> resolvePreview(
-                        rule,
+                        rule, counts.get(rule.getTaskDefKey()) == 1 ? policies.get(rule.getTaskDefKey()) : null,
                         command.initiatorAccount(),
                         command.variables()))
                 .toList();
@@ -659,11 +664,11 @@ public class FmProcessDefLogicServiceImpl implements IFmProcessDefLogicService {
     }
 
     private FmResolverPreviewView resolvePreview(
-            FmTaskAssignmentRule rule,
+            FmTaskAssignmentRule rule, FmTaskPolicy policy,
             String initiatorAccount,
             Map<String, Object> variables) {
         try {
-            return assignmentResolverService.resolve(rule, initiatorAccount, variables);
+            return assignmentResolverService.resolve(rule, initiatorAccount, variables, policy);
         } catch (ServiceException exception) {
             return new FmResolverPreviewView(rule.getTaskDefKey(), rule.getRuleSeq(),
                     rule.getResolverType(), "ERROR", exception.getMessage(), List.of());

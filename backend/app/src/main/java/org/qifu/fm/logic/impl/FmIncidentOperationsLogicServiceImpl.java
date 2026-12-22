@@ -280,10 +280,14 @@ public class FmIncidentOperationsLogicServiceImpl
         if (rules.isEmpty()) {
             throw new ServiceException("目前流程版本沒有可用的 Assignment Rule");
         }
+        FmTaskPolicy policy = taskPolicyService.findByVersion(
+                tenantId, process.getProcessDefId(), process.getProcessVersionNo()).stream()
+                .filter(value -> incident.taskDefKey().equals(value.getTaskDefKey()))
+                .findFirst().orElseThrow(() -> new ServiceException("找不到 Task Policy"));
         LinkedHashMap<String, FmResolverCandidateView> candidates = new LinkedHashMap<>();
         for (FmTaskAssignmentRule rule : rules) {
             FmResolverPreviewView resolved = assignmentResolverService.resolve(
-                    rule, initiator, variables);
+                    rule, initiator, variables, rules.size() == 1 ? policy : null);
             if (!"RESOLVED".equals(resolved.resultStatus())) {
                 throw new ServiceException(resolved.message());
             }
@@ -293,10 +297,6 @@ public class FmIncidentOperationsLogicServiceImpl
         if (candidates.isEmpty()) {
             throw new ServiceException("Retry 仍未解析出有效簽核人");
         }
-        FmTaskPolicy policy = taskPolicyService.findByVersion(
-                tenantId, process.getProcessDefId(), process.getProcessVersionNo()).stream()
-                .filter(value -> incident.taskDefKey().equals(value.getTaskDefKey()))
-                .findFirst().orElseThrow(() -> new ServiceException("找不到 Task Policy"));
         applyRetryAssignment(task, policy, new LinkedHashSet<>(candidates.keySet()));
         task.setCategory(null);
         taskService.saveTask(task);

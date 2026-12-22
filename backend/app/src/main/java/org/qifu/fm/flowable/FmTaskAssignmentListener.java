@@ -305,10 +305,10 @@ public class FmTaskAssignmentListener implements TaskListener {
         Map<String, FmResolverCandidateView> candidates = new java.util.LinkedHashMap<>();
         List<Map<String, Object>> resolutionPath = new ArrayList<>();
         for (FmTaskAssignmentRule rule : rules) {
-            FmResolverPreviewView resolved = assignmentResolverService.resolve(
-                    rule,
-                    context.initiatorAccount(),
-                    context.variables());
+            FmResolverPreviewView resolved = rules.size() == 1
+                    && IFmAssignmentResolverService.shouldSkipOwnHead(rule, policy)
+                    ? assignmentResolverService.resolve(rule, context.initiatorAccount(), context.variables(), policy)
+                    : assignmentResolverService.resolve(rule, context.initiatorAccount(), context.variables());
             if (!"RESOLVED".equals(resolved.resultStatus())) {
                 throw new ServiceException(resolved.message());
             }

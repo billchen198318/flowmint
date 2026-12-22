@@ -5362,7 +5362,7 @@ LOCK TABLES `fm_task_policy` WRITE;
 INSERT INTO `fm_task_policy` VALUES
 ('6ec460a3-a3a9-11f1-9ee6-2b49bb31b519','A01','832eaee2-3959-40c5-b770-adddbe7cc216',1,'departmentManagerApproval','部門主管審核','ASSIGNEE','SKIP_TO_NEXT','MERGE_CONSECUTIVE','Y','Y','N','N','N',10,'Y','ON_REJECT_RETURN',48,8,'system','2026-08-29 20:59:12.893','admin','2026-08-31 13:31:30.911'),
 ('6ece24a4-a3a9-11f1-9ee6-2145c287d80d','A01','832eaee2-3959-40c5-b770-adddbe7cc216',1,'adminBrandReview','行政／品牌審查','CANDIDATE','SKIP_TO_NEXT','MERGE_CONSECUTIVE','Y','Y','N','N','N',10,'Y','ON_REJECT_RETURN',48,8,'system','2026-08-29 20:59:12.900','admin','2026-08-31 13:31:30.911'),
-('6ece72c5-a3a9-11f1-9ee6-8d944681783d','A01','832eaee2-3959-40c5-b770-adddbe7cc216',1,'applicantProofConfirmation','申請人確認校稿','ASSIGNEE','SKIP_TO_NEXT','MERGE_CONSECUTIVE','Y','N','N','N','N',10,'Y','ON_REJECT_RETURN',48,8,'system','2026-08-29 20:59:12.903','admin','2026-08-31 13:31:30.911'),
+('6ece72c5-a3a9-11f1-9ee6-8d944681783d','A01','832eaee2-3959-40c5-b770-adddbe7cc216',1,'applicantProofConfirmation','申請人確認校稿','ASSIGNEE','ALLOW','MERGE_CONSECUTIVE','Y','N','N','N','N',10,'Y','ON_REJECT_RETURN',48,8,'system','2026-08-29 20:59:12.903','PATCH_NEW_019','2026-12-22 16:15:12.564'),
 ('6ecf0f06-a3a9-11f1-9ee6-6d5a246c3fa1','A01','832eaee2-3959-40c5-b770-adddbe7cc216',1,'printAuthorization','印製授權','CANDIDATE','SKIP_TO_NEXT','MERGE_CONSECUTIVE','Y','Y','N','N','N',10,'Y','ON_REJECT_RETURN',24,4,'system','2026-08-29 20:59:12.906','admin','2026-08-31 13:31:30.911'),
 ('6ecf5d27-a3a9-11f1-9ee6-774289b9406c','A01','832eaee2-3959-40c5-b770-adddbe7cc216',1,'applicantCorrection','申請人補件','APPLICANT_CORRECTION','SKIP_TO_NEXT','MERGE_CONSECUTIVE','N','N','N','N','N',10,'Y','NEVER',48,8,'system','2026-08-29 20:59:12.908','admin','2026-08-31 13:31:30.911'),
 ('c10145c2-a080-11f1-9f6f-c591baec24be','A01','cdbaf0cb-197e-4c42-b03d-402e7dd71986',1,'amountApproval','金額逐級核決','SEQUENTIAL','SKIP_TO_NEXT','SKIP_ALREADY_APPROVED','Y','Y','N','N','N',10,'Y','ON_REJECT_RETURN',72,24,'admin','2026-08-25 20:30:27.954','admin','2026-08-31 13:31:30.911'),
@@ -7295,4 +7295,4 @@ SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*M!100616 SET NOTE_VERBOSITY=@OLD_NOTE_VERBOSITY */;
 
--- Dump completed on 2026-12-20  7:52:57
+-- Dump completed on 2026-12-22 16:20:04
