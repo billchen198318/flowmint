@@ -26,6 +26,39 @@ class FmTaskActionHookExecutorTest {
             new FmTaskActionHookExecutor(actionLogic, new ObjectMapper());
 
     @Test
+    void convertsOnlyExplicitBooleanResponses() throws Exception {
+        for (Object input : java.util.List.of(0L, 1, "0", "1", true, false)) {
+            Map<String, Object> form = mapFlag(Map.of("flag", input));
+            assertEquals(java.util.List.of(1, "1", true).contains(input), form.get("flag"));
+            assertEquals(input, form.get("raw"));
+        }
+    }
+
+    @Test
+    void rejectsInvalidOrMissingBooleanResponses() {
+        assertThrows(ServiceException.class, () -> mapFlag(Map.of()));
+        assertThrows(ServiceException.class, () -> mapFlag(Map.of("flag", 2)));
+        assertThrows(ServiceException.class, () -> mapFlag(Map.of("flag", 0.5)));
+    }
+
+    private Map<String, Object> mapFlag(Map<String, Object> values) throws Exception {
+        DefaultResult<FmDataActionExecutionView> result = new DefaultResult<>();
+        result.setValue(new FmDataActionExecutionView(
+                "execution", "GA_VALIDATE", 4, false, Map.of("validation", values)));
+        when(actionLogic.execute(eq("A01"), eq("GA_VALIDATE"), eq(4),
+                any(), eq("tester"))).thenReturn(result);
+        Map<String, Object> form = new HashMap<>();
+        executor.execute("""
+                {"taskActionHooks":[{"hookId":"validate","phase":"BEFORE_FORM_UPDATE",
+                 "taskDefKey":"*","actionTypes":["APPROVE"],"actionCode":"GA_VALIDATE",
+                 "actionVersion":4,"requestMapping":{},"responseMapping":{
+                 "boolean:validation.flag":"form.flag","validation.flag":"form.raw"}}]}
+                """, FmTaskActionHookExecutor.BEFORE_FORM_UPDATE,
+                "A01", "receiptRegistration", "APPROVE", "tester", form, Map.of());
+        return form;
+    }
+
+    @Test
     void executesMatchingHookAndMapsControlledResponse() throws Exception {
         DefaultResult<FmDataActionExecutionView> result = new DefaultResult<>();
         result.setValue(new FmDataActionExecutionView(

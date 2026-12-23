@@ -138,12 +138,27 @@ public class FmTaskActionHookExecutor {
         if (!mapping.isObject()) {
             throw new ServiceException("Task Action Hook responseMapping 必須是物件");
         }
-        mapping.properties().forEach(entry -> {
+        for (var entry : mapping.properties()) {
             String target = entry.getValue().asString();
             if (target.startsWith("form.")) {
-                setPath(formData, target.substring(5), path(response, entry.getKey()));
+                String source = entry.getKey();
+                Object value = source.startsWith("boolean:")
+                        ? booleanFlag(path(response, source.substring("boolean:".length())), source)
+                        : path(response, source);
+                setPath(formData, target.substring(5), value);
             }
-        });
+        }
+    }
+
+    private boolean booleanFlag(Object value, String source) throws ServiceException {
+        if (value instanceof Boolean flag) {
+            return flag;
+        }
+        return switch (String.valueOf(value)) {
+            case "1" -> true;
+            case "0" -> false;
+            default -> throw new ServiceException("Task Action Hook 布林欄位缺漏或格式錯誤：" + source);
+        };
     }
 
     @SuppressWarnings("unchecked")

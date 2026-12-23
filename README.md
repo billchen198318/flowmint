@@ -8,6 +8,22 @@ FlowMint 是一套開源的企業電子表單簽核系統平台(BPM)，整合視
 
 IT 人員或流程管理員可透過內建設計器配置表單、簽核規則與資料整合；員工則透過申請中心與待辦頁面完成填單、簽核及進度查詢。
 
+## 畫面導覽
+
+[表單設計](#form-preview) · [BPMN 設計](#business-card-flow) · [請購填單](#requisition-items) · [簽核與進度](#approval-tour) · [組織樹](#org-tour) · [Data Action](#action-tour) · [營運報表](#report-tour)
+
+**從工作台處理待辦**　主管登入後，可以從「我的待辦」開啟請購單。下面這張請購單會依序經過部門主管、總務、採購和財務，後面的簽核畫面與營運報表都取自這次測試。
+
+[![FlowMint 工作台，顯示主管的一筆請購待辦、未讀通知與申請入口](backend/doc/pic/workspace.png)](backend/doc/pic/workspace.png)
+
+**從申請中心起單**
+
+員工從申請中心選擇表單。以採購為例，從提出需求、建立採購單到驗收，三個流程都能在「採購」分類找到。
+
+[![FlowMint 申請中心，依採購與行政申請分類顯示四個可發起的流程](backend/doc/pic/application-center.png)](backend/doc/pic/application-center.png)
+
+以公司名片申請為例，先用 [Form.io 表單設計器](#form-preview)配置欄位，再用 [BPMN 流程設計器](#business-card-flow)安排主管審核與校稿。員工填單時的自動計算可參考[請購明細與金額試算](#requisition-items)。
+
 ## 使用 FlowMint
 
 FlowMint 將一個可執行的簽核應用拆成「組織與人員」、「表單」、「簽核流程」及「執行權限」四部分。建議依下列順序初始化；前一步尚未完成時，不要先發布後面的流程：
@@ -41,9 +57,15 @@ FlowMint 以 Tenant 隔離資料。一個新 Tenant 至少需要完成以下設�
 
 登入帳號需啟用、加入對應 Tenant，並取得操作所需的程式與角色權限。
 
+<a id="form-preview"></a>
+
 ### 2. 設計與發布 Form
 
 表單設計入口為「Form 表單設計（`FM_PROG005D0001`）」。建立表單主檔時先決定穩定且不可任意變更的 Form Code，例如 `LEAVE_REQUEST`；系統會建立可編輯的 Draft 版本。
+
+**Form.io 表單設計器**　從左側工具箱拖入文字、日期或下拉選單等元件，在右側畫布排列申請欄位，再切換至「試跑」檢查填單效果。
+
+[![Form.io 表單設計器的草稿示範，左側為元件工具箱，右側為公司名片申請單畫布](backend/doc/pic/form-preview.png)](backend/doc/pic/form-preview.png)
 
 1. 可先點選 Designer 上方的「操作指南」，依元件配置、欄位 Key、Preview、Custom JavaScript、Data Action Binding 與發布順序逐步操作，再使用 Form.io Designer 放入文字、數字、日期、選項、Email、Container、Columns、Table、Data Grid／Edit Grid、附件等元件。
 2. 為每個輸入元件設定唯一的 `key`。BPMN Gateway、核決規則、Data Action 與 Custom JavaScript 都以 key 讀取欄位，不要以顯示名稱作為程式契約。
@@ -55,9 +77,15 @@ FlowMint 以 Tenant 隔離資料。一個新 Tenant 至少需要完成以下設�
 
 Custom JavaScript 支援 `onFormLoad`、`onFieldChange`、`beforeSubmit`、`afterSubmit` 等 lifecycle。`beforeSubmit` 會在 Designer「驗證送出」、正式起單、`APPROVE` 與 `RESUBMIT` 前執行，不會在 `REJECT`／`RETURN` 執行；`afterSubmit` 只會在正式後端 API 成功後執行，Designer Preview 不會執行。唯讀畫面不觸發 `onFieldChange`。Script 適合處理介面連動及補充驗證，但關鍵權限、金額與資料完整性仍由後端驗證，不能只依賴瀏覽器 Script。
 
+<a id="business-card-flow"></a>
+
 ### 3. 設計與發布 BPMN 流程
 
 流程設計入口為「BPMN 流程設計（`FM_PROG004D0001`）」。建立流程主檔時設定穩定的 Process Key，例如 `LEAVE_APPROVAL`，再於 Draft 版本使用內嵌 bpmn-js Designer 編輯流程。
+
+**BPMN 流程設計器**　在畫布選取「部門主管審核」，右側就會顯示節點屬性、綁定表單與欄位權限。主管核准後，首次申請會進入行政審查與校稿，原樣補印且無例外時則可直接進入印製授權。
+
+[![BPMN 流程設計器的草稿示範，畫布選取部門主管審核節點，右側顯示 UserTask 屬性](backend/doc/pic/business-card-flow.png)](backend/doc/pic/business-card-flow.png)
 
 1. 建立一個 Start Event、所需的 User Task／Gateway，以及可到達的 End Event。
 2. 每個 User Task 使用穩定且唯一的 Task Definition Key；版本升級時若節點業務意義相同，應保留相同 key。
@@ -76,13 +104,29 @@ Custom JavaScript 支援 `onFormLoad`、`onFieldChange`、`beforeSubmit`、`afte
 
 設計時可點選右側屬性面板的「配置說明」，查閱依操作順序編排的 14 個主題，內容涵蓋流程骨架、節點、連線、Gateway、表單綁定、Task Policy、簽核人規則、補件、Data Action 與 Groovy System Task。說明視窗支援搜尋，並依目前選取的節點開啟相關主題。
 
+<a id="requisition-items"></a>
+
 ### 4. 起單與簽核
+
+**填寫請購明細**　輸入數量和單價後，表單會自動計算各列金額。下圖兩筆品項的未稅金額分別為 600 元和 350 元，按 5% 計稅後合計 997.50 元。
+
+[![請購單中影印紙與資料夾的數量、單價、未稅小計、稅額及含稅總額](backend/doc/pic/requisition-items.png)](backend/doc/pic/requisition-items.png)
 
 1. 登入後由 `/workspace` 查看待辦、最近申請與通知摘要。
 2. 前往 `/requests/start` 申請中心，依分類或搜尋選擇可發起的流程。
 3. 在 `/requests/start/[processDefId]` 填寫正式表單、執行表單 Script／Data Action、上傳附件並送出。
 4. 簽核人在 `/tasks/[taskId]` 查看流程指定的表單版本與欄位權限，依 Task Policy 執行核准、駁回、退回、轉派、代理或加簽。
 5. 申請人可在 `/requests/[processInstanceId]` 查看單據狀態、目前關卡、目前簽核人、表單快照、附件及 BPMN 流程進度。
+
+<a id="approval-tour"></a>
+
+**主管審核請購單**　左側顯示申請人的需求、用途與預算資料。主管可以在右側選擇核准、退回或駁回，填寫簽核意見後再確認送出。
+
+[![部門主管查看資訊部辦公用品請購單，選取核准並填寫意見](backend/doc/pic/task-approval.png)](backend/doc/pic/task-approval.png)
+
+**查看流程進度**　同一張單完成主管簽核和總務審查後，流程圖以綠色標出已完成節點，藍色標出目前的「採購部商務審查」。上方工具列可縮放流程圖。
+
+[![執行中的請購流程，主管與總務已完成，採購部商務審查進行中](backend/doc/pic/process-progress.png)](backend/doc/pic/process-progress.png)
 
 遇到找不到簽核人、組織資料失效或解析設定錯誤時，FlowMint 會建立 Assignment Incident，不會默默略過必要簽核。Groovy System Task 執行失敗也會建立可追蹤的執行 Incident。營運人員可由 `/operations/incidents` 查看安全摘要與歷程，依異常類型執行 Retry、Reassign、Terminate，或以原始輸入 Retry／最新表單資料 Recalculate，並在 `/operations/processes` 與 `/operations/reports` 追蹤流程及統計。
 
@@ -159,7 +203,13 @@ Custom JavaScript 支援 `onFormLoad`、`onFieldChange`、`beforeSubmit`、`afte
 5. 設定主要任職、狀態與有效期間後儲存。每位申請人在同一時間應只有一筆主要任職。
 6. 兼任可新增其他任職，但流程的申請人部門及主管鏈預設以主要任職解析。
 
+<a id="org-tour"></a>
+
 #### 部門與組織樹：`FM_PROG002D0002`
+
+展開組織樹即可查看部門的上下層關係。每列顯示部門代碼、名稱、類型及版本，可直接進入編輯。
+
+[![組織樹展開公司、部門與下屬單位，各列提供編輯入口](backend/doc/pic/organization-tree.png)](backend/doc/pic/organization-tree.png)
 
 1. 先建立根部門，再建立下層部門；填寫部門代碼、名稱、簡稱、父部門、類型、排序、虛擬部門、狀態與有效期間。
 2. 一般部門選擇 `DEPARTMENT`；純分類或矩陣組織才使用 `VIRTUAL`，避免讓虛擬節點誤入主管鏈。
@@ -230,7 +280,13 @@ Custom JavaScript 支援 `onFormLoad`、`onFieldChange`、`beforeSubmit`、`afte
 4. 編輯時密碼留空表示沿用現有密碼；輸入新密碼會取代原設定。
 5. 正被 Published Data Action 使用的連線池不要任意停用。
 
+<a id="action-tour"></a>
+
 #### Data Action：`FM_PROG006D0002`
+
+以取得部門組織路徑的 `FM_GET_ORG_PATH` 為例，設計者在 SQL Steps 設定具名參數查詢、結果欄位及回傳格式，讓表單能使用查詢結果。
+
+[![Data Action 設計器中的組織路徑查詢，包含 SQL、Result Key 與逾時設定](backend/doc/pic/data-action.png)](backend/doc/pic/data-action.png)
 
 1. 建立或編輯時可先按 Data Action 卡片標題右側的「操作指南」，查閱 Action Type、Mapping、SQL Step、批次、條件、Preview、發布與安全限制；再選擇 Tenant 與 DataSource Pool，設定 Action Code、名稱、類型、Request Schema、每分鐘呼叫上限與說明。
 2. 依執行順序新增 Step，設定 Step Code、Statement、Execution Mode、SQL、Result Key、Result Mode、逾時及最大回傳筆數。
@@ -398,7 +454,13 @@ FlowMint Phase 1～5 平台能力、Runtime／Workspace 重構及 AI 簽核解�
 - 任務動作時間軸與歷次表單快照。
 - Tenant-scoped 完整稽核明細。
 
+<a id="report-tour"></a>
+
 ### 營運報表
+
+財務核准後，這張請購單也會列入完成統計。下圖將查詢區間設為測試當日，當天起單 1 筆、完成 1 筆，報表顯示平均完成時間為 2 分鐘。
+
+[![流程營運報表，顯示當日請購單起單量、完成量、完成率與平均耗時](backend/doc/pic/operations-report.png)](backend/doc/pic/operations-report.png)
 
 - 流程狀態統計與平均完成耗時。
 - 逾時與未來 24 小時內到期 Task。
