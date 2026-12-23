@@ -66,12 +66,17 @@ public class FmParallelAddSignCancelService {
         String account = UserUtils.getCurrentUser().getUsername();
         FmTaskParallelAddSign batch = batchService.findWaitingByParentTask(
                 tenantId, request.taskId());
-        if (batch == null || !account.equals(batch.getInitiatorAccount())
+        if (batch != null) {
+            batch = batchService.lockByOid(tenantId, batch.getOid());
+        }
+        if (batch == null || !"WAITING".equals(batch.getStatus())
+                || !request.taskId().equals(batch.getParentTaskId())
+                || !account.equals(batch.getInitiatorAccount())
                 || batch.getCompletedCount() != 0) {
             throw new ServiceException("只有發起人可在尚無回覆時取消平行加簽");
         }
         Task parent = taskService.createTaskQuery()
-                .taskId(batch.getParentTaskId()).taskAssignee(account).singleResult();
+                .taskId(batch.getParentTaskId()).taskCandidateOrAssigned(account).singleResult();
         if (parent == null) {
             throw new ServiceException("原簽核 Task 不存在或不屬於目前操作者");
         }

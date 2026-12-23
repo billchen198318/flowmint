@@ -36,6 +36,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import tools.jackson.core.JacksonException;
@@ -75,6 +76,8 @@ public class FmExternalRequestSubmitService {
 		this.canonicalMapper = objectMapper.rebuild()
 				.enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS).build();
 		this.transactionTemplate = new TransactionTemplate(transactionManager);
+		// submitAs joins this transaction, so its isolation must be set here.
+		this.transactionTemplate.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
 	}
 
 	public FmExternalRequestSubmitView submit(OffsetDateTime requestTime,

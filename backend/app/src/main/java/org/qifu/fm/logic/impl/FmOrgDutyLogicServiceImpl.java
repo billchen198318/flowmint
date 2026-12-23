@@ -1,5 +1,7 @@
 package org.qifu.fm.logic.impl;
 
+import org.qifu.fm.domain.validation.FmCodes;
+
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -37,7 +39,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class FmOrgDutyLogicServiceImpl implements IFmOrgDutyLogicService {
 
-	private static final List<String> DUTY_TYPES = List.of("APPROVAL", "REVIEW", "NOTIFY");
 
 	private final IFmOrgDutyService dutyService;
 	private final IFmEmployeeDutyService employeeDutyService;
@@ -248,7 +249,7 @@ public class FmOrgDutyLogicServiceImpl implements IFmOrgDutyLogicService {
 
 	private void validateDuty(FmOrgDutyCommand command) throws ServiceException {
 		if (StringUtils.isAnyBlank(command.tenantId(), command.orgUnitId(), command.dutyCode(),
-				command.dutyName(), command.dutyType()) || !DUTY_TYPES.contains(command.dutyType())) {
+				command.dutyName(), command.dutyType()) || !FmCodes.DUTY_TYPES.contains(command.dutyType())) {
 			throw new ServiceException(BaseSystemMessage.parameterIncorrect());
 		}
 		validatePeriod(command.effectiveFrom(), command.effectiveTo(), "職務有效期間不正確");

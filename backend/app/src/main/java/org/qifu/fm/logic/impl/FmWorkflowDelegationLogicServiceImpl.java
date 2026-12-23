@@ -1,5 +1,7 @@
 package org.qifu.fm.logic.impl;
 
+import org.qifu.fm.domain.validation.FmCodes;
+
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -38,8 +40,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class FmWorkflowDelegationLogicServiceImpl
 		implements IFmWorkflowDelegationLogicService {
 
-	private static final List<String> SCOPE_TYPES =
-			List.of("ALL", "PROCESS", "APPROVAL_GROUP");
 
 	private final IFmWorkflowDelegationService delegationService;
 	private final IFmTenantService tenantService;
@@ -181,7 +181,7 @@ public class FmWorkflowDelegationLogicServiceImpl
 	private void validate(FmWorkflowDelegationCommand command) throws ServiceException {
 		if (StringUtils.isAnyBlank(command.tenantId(), command.principalAccount(),
 				command.delegateAccount(), command.scopeType(), command.reason())
-				|| !SCOPE_TYPES.contains(command.scopeType())
+				|| !FmCodes.DELEGATION_SCOPES.contains(command.scopeType())
 				|| !List.of("Y", "N").contains(
 						StringUtils.defaultIfBlank(command.allowRedelegate(), "N"))
 				|| !List.of("ACTIVE", "INACTIVE").contains(

@@ -148,6 +148,13 @@
     WHERE OID = #{oid,jdbcType=CHAR}
   </delete>
 
+  <select id="lockByOid" parameterType="java.util.HashMap" resultMap="BaseResultMap" useCache="false" flushCache="true">
+    SELECT <include refid="BaseColumnList" />
+    FROM <include refid="org.qifu.core.mapper.DB1Config.schema"/>fm_task_parallel_add_sign
+    WHERE TENANT_ID = #{tenantId,jdbcType=VARCHAR} AND OID = #{oid,jdbcType=CHAR}
+    FOR UPDATE
+  </select>
+
   <select id="selectWaitingByParentTask" parameterType="java.util.HashMap" resultMap="BaseResultMap">
     SELECT <include refid="BaseColumnList" />
     FROM <include refid="org.qifu.core.mapper.DB1Config.schema"/>fm_task_parallel_add_sign

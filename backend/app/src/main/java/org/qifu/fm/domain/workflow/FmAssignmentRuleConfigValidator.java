@@ -12,7 +12,7 @@ public class FmAssignmentRuleConfigValidator {
 
     private static final Set<String> LEVEL_MATCH_MODES = Set.of(
             "EXACT", "EXACT_OR_HIGHER", "UP_TO_LEVEL");
-    private static final Set<String> RESOLVER_TYPES = Set.of(
+    public static final Set<String> RESOLVER_TYPES = Set.of(
             "FIXED_ACCOUNT", "APPROVAL_GROUP", "INITIATOR_ORG_HEAD",
             "PARENT_ORG_HEAD", "NEXT_HIGHER_LEVEL_HEAD", "TARGET_LEVEL_HEAD",
             "LEVEL_HEAD_CHAIN", "ROOT_ORG_HEAD", "DIRECT_MANAGER", "MANAGER_CHAIN",

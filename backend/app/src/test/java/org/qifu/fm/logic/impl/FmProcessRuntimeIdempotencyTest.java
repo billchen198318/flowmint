@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import org.qifu.base.exception.ServiceException;
 import org.qifu.base.model.DefaultResult;
 import org.qifu.fm.dto.command.FmProcessSubmitCommand;
@@ -26,6 +28,15 @@ import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.ObjectMapper;
 
 class FmProcessRuntimeIdempotencyTest {
+
+    @Test
+    void submissionUsesCurrentCommittedSequenceAfterEarlierReads() throws Exception {
+        var runtime = FmProcessRuntimeLogicServiceImpl.class;
+        for (var method : List.of(runtime.getMethod("submit", FmProcessSubmitCommand.class),
+                runtime.getMethod("submitAs", FmProcessSubmitCommand.class, String.class))) {
+            assertEquals(Isolation.READ_COMMITTED, method.getAnnotation(Transactional.class).isolation());
+        }
+    }
 
     @Test
     void replayRequiresSameProcessDefinition() throws Exception {

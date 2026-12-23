@@ -380,16 +380,28 @@ public class FmTaskAssignmentListener implements TaskListener {
     private void applyDuplicatePolicy(FmTaskPolicy policy, String tenantId,
             String processInstanceId, Set<String> accounts,
             Map<String, FmResolverCandidateView> candidates) throws ServiceException {
-        if ("KEEP_EACH_LEVEL".equals(policy.getDuplicatePolicy())) {
+        if ("KEEP_EACH_LEVEL".equals(policy.getDuplicatePolicy()) || StringUtils.isBlank(processInstanceId)) {
             return;
         }
         Map<String, Object> parameters = new java.util.HashMap<>();
         parameters.put("tenantId", tenantId);
         parameters.put("processInstanceId", processInstanceId);
-        parameters.put("actionType", "APPROVE");
-        List<FmTaskAction> approved = taskActionService.selectListByParams(
+        List<FmTaskAction> history = taskActionService.selectListByParams(
                 parameters, "ACTION_DATE", "ASC").getValue();
-        if (approved == null || approved.isEmpty()) {
+        if (history == null || history.isEmpty()) {
+            return;
+        }
+        // RESUBMIT is recorded before Flowable creates the next task. Earlier
+        // approvals remain in the audit trail but cannot approve revised data.
+        List<FmTaskAction> approved = new ArrayList<>();
+        for (FmTaskAction action : history) {
+            if ("RESUBMIT".equals(action.getActionType())) {
+                approved.clear();
+            } else if ("APPROVE".equals(action.getActionType())) {
+                approved.add(action);
+            }
+        }
+        if (approved.isEmpty()) {
             return;
         }
         Set<String> excluded = new LinkedHashSet<>();

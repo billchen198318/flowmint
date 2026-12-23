@@ -1,5 +1,7 @@
 package org.qifu.fm.logic.impl;
 
+import org.qifu.fm.domain.validation.FmTaskActionType;
+
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -120,7 +122,7 @@ public class FmRuntimeAuditLogicServiceImpl implements IFmRuntimeAuditLogicServi
 		snapshot.setFormSnapshotId(UUID.randomUUID().toString());
 		snapshot.setFormDataId(formData.getFormDataId());
 		snapshot.setProcessInstanceId(processInstanceId);
-		snapshot.setActionType("SUBMIT");
+		snapshot.setActionType(FmTaskActionType.SUBMIT.name());
 		snapshot.setFormVersionNo(formData.getFormVersionNo());
 		snapshot.setRevisionNo(formData.getRevisionNo());
 		snapshot.setDataContent(formData.getDataContent());
@@ -134,7 +136,7 @@ public class FmRuntimeAuditLogicServiceImpl implements IFmRuntimeAuditLogicServi
 		action.setTenantId(tenantId);
 		action.setTaskActionId(UUID.randomUUID().toString());
 		action.setProcessInstanceId(processInstanceId);
-		action.setActionType("SUBMIT");
+		action.setActionType(FmTaskActionType.SUBMIT.name());
 		action.setOutcome("SUBMITTED");
 		action.setActorAccount(actorAccount);
 		action.setPrincipalAccount(applicantAccount);
@@ -164,6 +166,7 @@ public class FmRuntimeAuditLogicServiceImpl implements IFmRuntimeAuditLogicServi
 			FmFormData formData,
 			FmTaskAssignmentSnapshot assignmentSnapshot,
 			Date now) {
+		FmTaskActionType.require(actionType);
 		FmFormSnapshot snapshot = new FmFormSnapshot();
 		snapshot.setTenantId(tenantId);
 		snapshot.setFormSnapshotId(UUID.randomUUID().toString());
@@ -216,6 +219,7 @@ public class FmRuntimeAuditLogicServiceImpl implements IFmRuntimeAuditLogicServi
 			String reason,
 			FmFormData formData,
 			Date now) {
+		FmTaskActionType.require(actionType);
 		FmFormSnapshot snapshot = new FmFormSnapshot();
 		snapshot.setTenantId(tenantId);
 		snapshot.setFormSnapshotId(UUID.randomUUID().toString());

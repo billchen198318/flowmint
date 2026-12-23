@@ -24,6 +24,7 @@ package org.qifu.core.config;
 import javax.sql.DataSource;
 
 import org.apache.ibatis.session.SqlSessionFactory;
+import org.qifu.fm.domain.validation.FmWriteInterceptor;
 import org.mybatis.spring.SqlSessionFactoryBean;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.mybatis.spring.annotation.MapperScan;
@@ -86,6 +87,7 @@ public class MyBatisConfig implements EnvironmentAware {
     public SqlSessionFactory sqlSessionFactory() throws Exception {
         SqlSessionFactoryBean sqlSessionFactoryBean = new SqlSessionFactoryBean();
         sqlSessionFactoryBean.setDataSource(this.dataSource);
+        sqlSessionFactoryBean.setPlugins(new FmWriteInterceptor());
         return sqlSessionFactoryBean.getObject();
     }
 	

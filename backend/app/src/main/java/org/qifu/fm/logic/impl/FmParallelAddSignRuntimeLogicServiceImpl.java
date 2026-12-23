@@ -32,6 +32,7 @@ import org.qifu.fm.service.IFmTaskParallelAddSignService;
 import org.qifu.fm.service.IFmTaskPolicyService;
 import org.qifu.fm.service.IFmTenantAccountService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -115,7 +116,7 @@ public class FmParallelAddSignRuntimeLogicServiceImpl
     }
 
     @Override
-    @Transactional(readOnly = false, rollbackFor = Exception.class)
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public DefaultResult<FmTaskActionResultView> complete(
             String tenantId, FmParallelAddSignCompleteRequest request)
             throws ServiceException {
@@ -124,12 +125,32 @@ public class FmParallelAddSignRuntimeLogicServiceImpl
     }
 
     @Override
-    @Transactional(readOnly = false, rollbackFor = Exception.class)
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public DefaultResult<FmTaskActionResultView> cancel(
             String tenantId, FmParallelAddSignCancelRequest request)
             throws ServiceException {
         tenantStatusGuard.requireActive(tenantId);
         return success(cancelService.cancel(tenantId, request));
+    }
+
+    @Override
+    public FmParallelAddSignDetailView detailForTask(
+            String tenantId, String taskId) throws ServiceException {
+        FmTaskParallelAddSign batch = batchService.findLatestByParentTask(tenantId, taskId);
+        if (batch == null) {
+            return null;
+        }
+        if (!tenantId.equals(batch.getTenantId()) || !taskId.equals(batch.getParentTaskId())) {
+            throw new ServiceException("平行加簽批次不存在");
+        }
+        String actor = currentAccount(tenantId);
+        if (!canView(tenantId, batch, actor)) {
+            if ("COMPLETED".equals(batch.getStatus()) || "CANCELLED".equals(batch.getStatus())) {
+                return null;
+            }
+            throw new ServiceException("目前帳號無權查看此平行加簽");
+        }
+        return detailView(tenantId, batch);
     }
 
     @Override
@@ -151,13 +172,16 @@ public class FmParallelAddSignRuntimeLogicServiceImpl
         if (batch == null || !tenantId.equals(batch.getTenantId())) {
             throw new ServiceException("平行加簽批次不存在");
         }
-        boolean parentActor = batch.getInitiatorAccount().equals(actor);
-        boolean memberActor = memberService.findByBatch(tenantId, batch.getOid()).stream()
-                .anyMatch(item -> actor.equals(item.getMemberAccount()));
-        if (!parentActor && !memberActor) {
+        if (!canView(tenantId, batch, actor)) {
             throw new ServiceException("目前帳號無權查看此平行加簽");
         }
         return success(detailView(tenantId, batch));
+    }
+
+    private boolean canView(String tenantId, FmTaskParallelAddSign batch, String actor) {
+        return actor.equals(batch.getInitiatorAccount())
+                || memberService.findByBatch(tenantId, batch.getOid()).stream()
+                        .anyMatch(item -> actor.equals(item.getMemberAccount()));
     }
 
     @Override

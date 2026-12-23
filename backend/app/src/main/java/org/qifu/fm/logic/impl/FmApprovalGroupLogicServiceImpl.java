@@ -1,5 +1,7 @@
 package org.qifu.fm.logic.impl;
 
+import org.qifu.fm.domain.validation.FmCodes;
+
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -39,8 +41,6 @@ import tools.jackson.databind.ObjectMapper;
 @Transactional(readOnly = true)
 public class FmApprovalGroupLogicServiceImpl implements IFmApprovalGroupLogicService {
 
-	private static final List<String> ASSIGNMENT_MODES =
-			List.of("CANDIDATE", "ALL", "SEQUENTIAL");
 
 	private final IFmApprovalGroupService groupService;
 	private final IFmApprovalGroupMemberService memberService;
@@ -232,7 +232,7 @@ public class FmApprovalGroupLogicServiceImpl implements IFmApprovalGroupLogicSer
 
 	private void validateGroup(FmApprovalGroupCommand command) throws ServiceException {
 		if (StringUtils.isAnyBlank(command.tenantId(), command.groupCode(), command.groupName(),
-				command.assignmentMode()) || !ASSIGNMENT_MODES.contains(command.assignmentMode())) {
+				command.assignmentMode()) || !FmCodes.GROUP_MODES.contains(command.assignmentMode())) {
 			throw new ServiceException(BaseSystemMessage.parameterIncorrect());
 		}
 	}

@@ -1,5 +1,7 @@
 package org.qifu.fm.logic.impl;
 
+import org.qifu.fm.domain.validation.FmCodes;
+
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,12 +41,6 @@ public class FmApprovalAuthorityLogicServiceImpl
         implements IFmApprovalAuthorityLogicService {
 
     private static final List<String> STATUSES = List.of("ACTIVE", "INACTIVE");
-    private static final List<String> TARGET_TYPES = List.of(
-            "APPROVAL_LEVEL",
-            "ORG_TITLE",
-            "ORG_DUTY",
-            "APPROVAL_GROUP",
-            "FIXED_ACCOUNT");
 
     private final IFmApprovalAuthorityService authorityService;
     private final IFmApprovalAuthorityRuleService ruleService;
@@ -222,7 +218,7 @@ public class FmApprovalAuthorityLogicServiceImpl
                 || rule.ruleSeq() == null
                 || rule.ruleSeq() < 1
                 || StringUtils.isBlank(rule.conditionConfig())
-                || !TARGET_TYPES.contains(rule.targetType())
+                || !FmCodes.AUTHORITY_TARGETS.contains(rule.targetType())
                 || StringUtils.isBlank(rule.targetRefId())
                 || !List.of("Y", "N").contains(
                         StringUtils.defaultIfBlank(rule.stopAfterApproval(), "N"))

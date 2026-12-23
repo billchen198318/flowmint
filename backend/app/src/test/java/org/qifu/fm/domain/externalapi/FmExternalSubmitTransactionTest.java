@@ -232,7 +232,9 @@ class FmExternalSubmitTransactionTest {
         private int rollbacks;
 
         @Override protected Object doGetTransaction() { return new Object(); }
-        @Override protected void doBegin(Object transaction, TransactionDefinition definition) { }
+        @Override protected void doBegin(Object transaction, TransactionDefinition definition) {
+            assertEquals(TransactionDefinition.ISOLATION_READ_COMMITTED, definition.getIsolationLevel());
+        }
         @Override protected void doCommit(DefaultTransactionStatus status) { commits++; }
         @Override protected void doRollback(DefaultTransactionStatus status) { rollbacks++; }
     }

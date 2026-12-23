@@ -208,6 +208,7 @@ public class FmIncidentOperationsLogicServiceImpl
         Date now = new Date();
         FmEmployee target = activeEmployee(tenantId, request.targetAccount().trim(), now);
         String actor = UserUtils.getCurrentUser().getUserId();
+        clearIncidentCategory(task);
         taskService.getIdentityLinksForTask(task.getId()).stream()
                 .filter(link -> IdentityLinkType.CANDIDATE.equals(link.getType()))
                 .forEach(link -> {
@@ -218,8 +219,6 @@ public class FmIncidentOperationsLogicServiceImpl
                     }
                 });
         taskService.setAssignee(task.getId(), target.getAccount());
-        task.setCategory(null);
-        taskService.saveTask(task);
 
         FmProcessInstance process = requiredProcess(tenantId, incident.processInstanceId());
         FmFormData formData = requiredFormData(tenantId, process.getFormDataId());
@@ -297,9 +296,8 @@ public class FmIncidentOperationsLogicServiceImpl
         if (candidates.isEmpty()) {
             throw new ServiceException("Retry 仍未解析出有效簽核人");
         }
+        clearIncidentCategory(task);
         applyRetryAssignment(task, policy, new LinkedHashSet<>(candidates.keySet()));
-        task.setCategory(null);
-        taskService.saveTask(task);
         Date now = new Date();
         String actor = UserUtils.getCurrentUser().getUserId();
         FmFormData formData = requiredFormData(tenantId, process.getFormDataId());
@@ -621,6 +619,13 @@ public class FmIncidentOperationsLogicServiceImpl
             throw new ServiceException("Incident 對應的 Task 不存在或狀態已改變");
         }
         return task;
+    }
+
+    private void clearIncidentCategory(Task task) {
+        // Assignment commands can advance Flowable's task revision. Save the
+        // loaded task first, within the same transaction as the assignment.
+        task.setCategory(null);
+        taskService.saveTask(task);
     }
 
     private void applyRetryAssignment(

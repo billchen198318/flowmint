@@ -1,5 +1,7 @@
 package org.qifu.fm.logic.impl;
 
+import org.qifu.fm.domain.validation.FmCodes;
+
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -31,7 +33,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class FmOrgUnitHeadLogicServiceImpl implements IFmOrgUnitHeadLogicService {
 
-	private static final List<String> HEAD_TYPES = List.of("HEAD", "DEPUTY_HEAD", "ACTING_HEAD");
 
 	private final IFmOrgUnitHeadService headService;
 	private final IFmOrgUnitVersionService orgUnitVersionService;
@@ -176,7 +177,7 @@ public class FmOrgUnitHeadLogicServiceImpl implements IFmOrgUnitHeadLogicService
 
 	private void validate(FmOrgUnitHeadCommand command, String currentOid) throws ServiceException {
 		if (StringUtils.isAnyBlank(command.tenantId(), command.orgUnitId(), command.employeeId(),
-				command.headType()) || !HEAD_TYPES.contains(command.headType())) {
+				command.headType()) || !FmCodes.HEAD_TYPES.contains(command.headType())) {
 			throw new ServiceException(BaseSystemMessage.parameterIncorrect());
 		}
 		if (command.effectiveFrom() == null || command.effectiveTo() != null

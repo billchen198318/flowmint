@@ -71,10 +71,9 @@ public class FmParallelAddSignCompleteService {
         if (member == null || !account.equals(member.getMemberAccount())) {
             throw new ServiceException("平行加簽成員不存在或已完成");
         }
-        FmTaskParallelAddSign batch = batchService
-                .selectByPrimaryKey(member.getParallelAddSignOid())
-                .getValueEmptyThrowMessage();
-        if (!tenantId.equals(batch.getTenantId())
+        // Serialize replies and cancellation before reading counters or changing members.
+        FmTaskParallelAddSign batch = batchService.lockByOid(tenantId, member.getParallelAddSignOid());
+        if (batch == null || !tenantId.equals(batch.getTenantId())
                 || !"WAITING".equals(batch.getStatus())
                 || !subtask.getParentTaskId().equals(batch.getParentTaskId())) {
             throw new ServiceException("平行加簽批次已結束或 Tenant 不符");

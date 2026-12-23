@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Method;
 import java.util.Arrays;
@@ -12,6 +15,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
+import org.qifu.fm.logic.IFmProcessRuntimeLogicService;
+import org.qifu.fm.logic.IFmTaskRuntimeLogicService;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.qifu.fm.dto.command.FmProcessSubmitRequest;
 import org.qifu.fm.dto.command.FmRequestCancelRequest;
 import org.qifu.fm.dto.command.FmRequestWithdrawRequest;
@@ -27,6 +33,27 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 
 class FmProcessRuntimeControllerContractTest {
+
+	@Test
+	void taskActionHidesDatabaseDetails() throws Exception {
+		var tasks = mock(IFmTaskRuntimeLogicService.class);
+		var request = mock(FmTaskActionRequest.class);
+		when(tasks.action("A01", request)).thenThrow(new DataAccessResourceFailureException(
+				"TbSysMailHelperMapper.xml duplicate key"));
+		var controller = new FmProcessRuntimeController(null, tasks, null, null);
+		assertEquals("簽核失敗，請稍後再試", controller.action("A01", request).getBody().getMessage());
+	}
+
+	@Test
+	void submitHidesDatabaseDetails() throws Exception {
+		var runtime = mock(IFmProcessRuntimeLogicService.class);
+		when(runtime.submit(any())).thenThrow(new DataAccessResourceFailureException(
+				"FmDocumentSequenceMapper.xml SELECT ... FOR UPDATE"));
+		var controller = new FmProcessRuntimeController(runtime, null, null, null);
+		var request = new FmProcessSubmitRequest("PR", "PR", 1, "tester", java.util.Map.of(), null, 1);
+		var body = controller.submit("A01", "submit-test", request).getBody();
+		assertEquals("送單失敗，請稍後再試", body.getMessage());
+	}
 
 	@Test
 	void exposesOnlyRequiredRuntimeEndpoints() {

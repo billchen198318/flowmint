@@ -72,6 +72,7 @@ import org.qifu.fm.service.IFmTaskFormRuleService;
 import org.qifu.fm.service.IFmTenantAccountService;
 import org.qifu.fm.service.IFmTenantService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import tools.jackson.databind.ObjectMapper;
@@ -372,14 +373,14 @@ public class FmProcessRuntimeLogicServiceImpl
     }
 
     @Override
-    @Transactional(readOnly = false, rollbackFor = Exception.class)
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public DefaultResult<FmProcessSubmitView> submit(FmProcessSubmitCommand command)
             throws ServiceException {
 		return submitAs(command, UserUtils.getCurrentUser().getUsername());
 	}
 
 	@Override
-	@Transactional(readOnly = false, rollbackFor = Exception.class)
+	@Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
 	public DefaultResult<FmProcessSubmitView> submitAs(FmProcessSubmitCommand command,
 			String starterAccount) throws ServiceException {
         validate(command);
