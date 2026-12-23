@@ -181,16 +181,19 @@ public class FmTaskRuntimeLogicServiceImpl implements IFmTaskRuntimeLogicService
         for (Task task : taskService.createTaskQuery()
                 .taskCandidateOrAssigned(account)
                 .orderByTaskCreateTime().desc().list()) {
-            FmProcessInstance process = processInstance(tenantId, task.getProcessInstanceId());
-            if (process == null && task.getParentTaskId() != null) {
+            FmProcessInstance process = null;
+            if (task.getParentTaskId() == null) {
+                process = processInstance(tenantId, task.getProcessInstanceId());
+            } else {
                 org.qifu.fm.entity.FmTaskParallelAddSignMember member =
                         parallelAddSignMemberService.findPendingByTask(
                                 tenantId, task.getId());
-                if (member != null) {
+                if (member != null && account.equals(member.getMemberAccount())) {
                     org.qifu.fm.entity.FmTaskParallelAddSign batch =
                             parallelAddSignService.selectByPrimaryKey(
                                     member.getParallelAddSignOid()).getValue();
                     if (batch != null && tenantId.equals(batch.getTenantId())
+                            && task.getParentTaskId().equals(batch.getParentTaskId())
                             && "WAITING".equals(batch.getStatus())) {
                         process = processInstance(
                                 tenantId, batch.getProcessInstanceId());
@@ -959,6 +962,9 @@ public class FmTaskRuntimeLogicServiceImpl implements IFmTaskRuntimeLogicService
     }
 
     private FmProcessInstance processInstance(String tenantId, String processInstanceId) {
+        if (StringUtils.isBlank(processInstanceId)) {
+            return null;
+        }
         Map<String, Object> parameters = new HashMap<>();
         parameters.put("tenantId", tenantId);
         parameters.put("processInstanceId", processInstanceId);

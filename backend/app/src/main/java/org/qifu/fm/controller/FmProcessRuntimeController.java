@@ -101,7 +101,7 @@ public class FmProcessRuntimeController extends CoreApiSupport {
 			setDefaultResponseJsonResult(
 					parallelAddSignLogicService.start(tenantId, request), result);
 		} catch (Exception exception) {
-			exceptionResult(result, exception);
+			workflowError(result, exception, "平行加簽操作失敗，請重新整理後再試");
 		}
 		return ResponseEntity.ok(result);
 	}
@@ -116,7 +116,7 @@ public class FmProcessRuntimeController extends CoreApiSupport {
 			setDefaultResponseJsonResult(
 					parallelAddSignLogicService.complete(tenantId, request), result);
 		} catch (Exception exception) {
-			exceptionResult(result, exception);
+			workflowError(result, exception, "平行加簽操作失敗，請重新整理後再試");
 		}
 		return ResponseEntity.ok(result);
 	}
@@ -131,7 +131,7 @@ public class FmProcessRuntimeController extends CoreApiSupport {
 			setDefaultResponseJsonResult(
 					parallelAddSignLogicService.cancel(tenantId, request), result);
 		} catch (Exception exception) {
-			exceptionResult(result, exception);
+			workflowError(result, exception, "平行加簽操作失敗，請重新整理後再試");
 		}
 		return ResponseEntity.ok(result);
 	}

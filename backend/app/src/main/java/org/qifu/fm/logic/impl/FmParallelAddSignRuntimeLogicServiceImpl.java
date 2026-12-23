@@ -32,6 +32,7 @@ import org.qifu.fm.service.IFmTaskParallelAddSignService;
 import org.qifu.fm.service.IFmTaskPolicyService;
 import org.qifu.fm.service.IFmTenantAccountService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -115,7 +116,7 @@ public class FmParallelAddSignRuntimeLogicServiceImpl
     }
 
     @Override
-    @Transactional(readOnly = false, rollbackFor = Exception.class)
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public DefaultResult<FmTaskActionResultView> complete(
             String tenantId, FmParallelAddSignCompleteRequest request)
             throws ServiceException {
@@ -124,7 +125,7 @@ public class FmParallelAddSignRuntimeLogicServiceImpl
     }
 
     @Override
-    @Transactional(readOnly = false, rollbackFor = Exception.class)
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public DefaultResult<FmTaskActionResultView> cancel(
             String tenantId, FmParallelAddSignCancelRequest request)
             throws ServiceException {

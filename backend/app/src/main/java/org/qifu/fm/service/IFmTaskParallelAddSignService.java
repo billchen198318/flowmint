@@ -8,6 +8,8 @@ import org.qifu.fm.entity.FmTaskParallelAddSign;
 public interface IFmTaskParallelAddSignService
         extends IBaseService<FmTaskParallelAddSign, String> {
 
+    FmTaskParallelAddSign lockByOid(String tenantId, String oid);
+
     FmTaskParallelAddSign findWaitingByParentTask(
             String tenantId, String parentTaskId);
 

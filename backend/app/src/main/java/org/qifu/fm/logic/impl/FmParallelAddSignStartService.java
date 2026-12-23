@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import org.flowable.task.api.DelegationState;
 import org.flowable.task.api.Task;
 import org.flowable.engine.TaskService;
 import org.qifu.base.exception.ServiceException;
@@ -87,7 +88,7 @@ public class FmParallelAddSignStartService {
                 .taskCandidateOrAssigned(actor)
                 .singleResult();
         if (parent == null || parent.getParentTaskId() != null
-                || parent.getDelegationState() != null) {
+                || DelegationState.PENDING.equals(parent.getDelegationState())) {
             throw new ServiceException("平行加簽只能由目前原始 Task 處理人發起");
         }
         FmProcessInstance process = requiredProcess(

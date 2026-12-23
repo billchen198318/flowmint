@@ -32,6 +32,8 @@ import org.qifu.fm.entity.FmTaskParallelAddSign;
 public interface FmTaskParallelAddSignMapper
         extends IBaseMapper<FmTaskParallelAddSign, String> {
 
+    FmTaskParallelAddSign lockByOid(Map<String, Object> paramMap);
+
     public FmTaskParallelAddSign selectWaitingByParentTask(
             Map<String, Object> paramMap);
 

@@ -32,6 +32,12 @@ public class FmTaskParallelAddSignServiceImpl
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = false)
+    public FmTaskParallelAddSign lockByOid(String tenantId, String oid) {
+        return mapper.lockByOid(params(tenantId, "oid", oid));
+    }
+
+    @Override
     public FmTaskParallelAddSign findWaitingByParentTask(
             String tenantId, String parentTaskId) {
         return mapper.selectWaitingByParentTask(params(
