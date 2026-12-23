@@ -572,9 +572,7 @@ public class FmTaskRuntimeLogicServiceImpl implements IFmTaskRuntimeLogicService
         ensureAddSignAllowed(task, taskPolicy(process, task.getTaskDefinitionKey()));
         Date now = new Date();
         FmEmployee target = activeEmployee(tenantId, request.targetAccount().trim(), now);
-        claimIfRequired(task, account);
-        taskService.delegateTask(task.getId(), target.getAccount());
-        taskService.setVariableLocal(task.getId(), VARIABLE_ADD_SIGN, Boolean.TRUE);
+        startSequentialAddSign(task, account, target.getAccount());
         FmFormData formData = requiredFormData(tenantId, process.getFormDataId());
         FmTaskAssignmentSnapshot snapshot = recordDelegationSnapshot(
                 tenantId, process, task, formData, account, target, "ADD_SIGN", now);
@@ -750,6 +748,16 @@ public class FmTaskRuntimeLogicServiceImpl implements IFmTaskRuntimeLogicService
             throw new ServiceException("待辦不存在、已處理或目前帳號無權處理");
         }
         return task;
+    }
+
+    void startSequentialAddSign(Task task, String account, String target) {
+        claimIfRequired(task, account);
+        // Flowable resolves to the owner, which can survive a previous round and transfer.
+        if (!account.equals(task.getOwner())) {
+            taskService.setOwner(task.getId(), account);
+        }
+        taskService.delegateTask(task.getId(), target);
+        taskService.setVariableLocal(task.getId(), VARIABLE_ADD_SIGN, Boolean.TRUE);
     }
 
     private void claimIfRequired(Task task, String account) {

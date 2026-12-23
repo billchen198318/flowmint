@@ -4,6 +4,18 @@
 
 簽核回歸測試請見 [40-簽核流程實測與回歸測試紀錄](backend/doc/40-簽核流程實測與回歸測試紀錄.md)，可查閱[測試順序與進度](backend/doc/40-簽核流程實測與回歸測試紀錄.md#測試順序)、[實測單號](backend/doc/40-簽核流程實測與回歸測試紀錄.md#已完成的瀏覽器實測)及[併發問題與回歸範圍](backend/doc/40-簽核流程實測與回歸測試紀錄.md#併發問題與回歸範圍)。
 
+<a id="new-029"></a>
+
+## NEW-029　循序加簽可以發起，完成加簽時資料庫拒絕寫入歷程【本機已套用 SQL，循序加簽通過】
+
+2026-12-23，A01 採購單 `PO-A01-202612-000001`，流程 ID `07663c24-fea7-11f1-9c1d-902e16ae3e2d`，供應商資格審查 `supplierReview`，任務 ID `28980234-fea7-11f1-9705-902e16ae3e2d`。
+
+**重現**　fm00610 以測試請購單 PR-A01-202612-000003 建單並完成採購承辦確認。fm00610e01 從候選待辦發起加簽給 fm00830，填寫理由及意見後成功。fm00830 開啟同一待辦，填寫意見並按「完成加簽」及「確認送出」。
+
+**實際與原因**　`/tasks/complete-add-sign` 回傳 E，畫面顯示資料庫錯誤。後端[寫入 ADD_SIGN_COMPLETE](backend/app/src/main/java/org/qifu/fm/logic/impl/FmTaskRuntimeLogicServiceImpl.java#L615) 時遭 `CK_FM_TASK_ACTION_TYPE` 拒絕。本機 MariaDB 及 [flowmint.sql](backend/doc/flowmint.sql#L4935) 均允許 ADD_SIGN，缺少 ADD_SIGN_COMPLETE。回滾後原任務仍為 PENDING，Owner 為 fm00610e01，承辦人為 fm00830。只有一筆 ADD_SIGN，沒有完成動作、完成快照或指派異常。
+
+**實測**　本機已套用[限制更新腳本](backend/doc/migrations/2026-12-23-task-action-type.sql)，原單從 fm00830 完成加簽後交還 fm00610e01。暫存表驗證七個新增代碼可用、非法代碼被拒絕。新安裝 SQL 由使用者另行匯出。平行加簽端到端與錯誤回應遮蔽仍待驗證。
+
 <a id="new-028"></a>
 
 ## NEW-028　總務退回請購單後，補件重送成功但主管待辦無人可簽【已修正，兩條路徑與原單回歸通過】
@@ -254,7 +266,7 @@ NEW-017 與 NEW-010 已完成，本輪結束。其餘 18 項維持暫緩。
 
 <a id="new-003"></a>
 
-## NEW-003　轉派後再次循序加簽，待辦可能回到已轉出的人　【暫緩修正】
+## NEW-003　轉派後再次循序加簽，待辦可能回到已轉出的人　【已修正，原單回歸通過】
 
 **重現**　節點允許轉派及循序加簽。甲請乙加簽，乙回覆後，甲把待辦轉派給丙。丙再請丁加簽，丁回覆。檢查甲、丙的待辦和第二次回覆歷程。
 
@@ -262,7 +274,7 @@ NEW-017 與 NEW-010 已完成，本輪結束。其餘 18 項維持暫緩。
 
 **依據**　[簽核處理](backend/app/src/main/java/org/qifu/fm/logic/impl/FmTaskRuntimeLogicServiceImpl.java#L430) 第 430 行轉派只改目前處理人，第 576、606–616 行再加簽及回覆時使用既有 Owner。核對專案所用 Flowable 8.0.0 原始碼，DelegateTaskCmd 只在 Owner 空白時設定，ResolveTaskCmd 將待辦交還 Owner，AddIdentityLinkCmd 分別處理轉派與 Owner 變更。[會簽指南](backend/doc/27-正式會簽配置與實作指南.md#L19) 要求由原簽核人核決。
 
-**驗收**　丁回覆後只有丙收到待辦，歷程記錄回給丙。甲的第一次加簽紀錄維持原樣。
+**2026-12-23 修正與回歸**　[循序加簽](backend/app/src/main/java/org/qifu/fm/logic/impl/FmTaskRuntimeLogicServiceImpl.java#L753) 在交付加簽前將 Flowable Owner 設為本次發起人。使用 NEW-029 的同一張採購單與任務重跑。fm00830 完成後交還 fm00610e01，再由 fm00610e01 轉派給 fm00820。fm00820 請 fm00710 加簽，回覆後修正前為 RETURNED_TO:fm00610e01，修正後為 RETURNED_TO:fm00820。舊歷程保留。fm00820 可開啟核決畫面，fm00610e01 待辦清單無該任務，直接開啟原連結也被拒絕。100 項相關測試通過，含[Flowable 引擎回歸測試](backend/app/src/test/java/org/qifu/fm/logic/impl/FmSequentialAddSignEngineTest.java)。
 
 ## NEW-004　循序加簽或代理已回覆，仍無法發起平行加簽　【暫緩修正】
 
