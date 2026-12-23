@@ -28,6 +28,10 @@ public interface IFmParallelAddSignRuntimeLogicService {
             String tenantId, FmParallelAddSignCancelRequest request)
             throws ServiceException;
 
+    /** Optional panel for an authorized parent task. Never suppress a waiting batch. */
+    FmParallelAddSignDetailView detailForTask(
+            String tenantId, String taskId) throws ServiceException;
+
     DefaultResult<FmParallelAddSignDetailView> detail(
             String tenantId, String taskId) throws ServiceException;
 

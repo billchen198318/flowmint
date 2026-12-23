@@ -251,6 +251,8 @@ public class FmTaskRuntimeLogicServiceImpl implements IFmTaskRuntimeLogicService
         FmFormVersion formVersion = formVersion(tenantId, formRule);
         FmFormDef formDef = formDef(tenantId, formRule.getFormId());
         FmTaskPolicy policy = taskPolicy(process, taskDefinitionKey);
+        var parallelDetail = parallelAddSignTask ? null
+                : parallelAddSignRuntimeLogicService.detailForTask(tenantId, taskId);
         return success(new FmTaskDetailView(
                 inboxView(task, process),
                 formRule.getFormId(),
@@ -274,17 +276,14 @@ public class FmTaskRuntimeLogicServiceImpl implements IFmTaskRuntimeLogicService
                 DelegationState.PENDING.equals(task.getDelegationState()),
                 addSignTask(task),
                 parallelAddSignTask,
-                !parallelAddSignTask && parallelAddSignService
-                        .findLatestByParentTask(tenantId, task.getId()) != null
-                        ? parallelAddSignRuntimeLogicService.detail(
-                                tenantId, task.getId()).getValue()
-                        : null,
+                parallelDetail,
                 parallelAddSignTask ? List.of()
                         : delegationOptions(tenantId, process, task, account, new Date()),
                 policy.getCommentRequired(),
                 parallelAddSignTask ? List.of()
                         : returnTargets(process, taskDefinitionKey),
-                actionHistory(tenantId, process.getProcessInstanceId())));
+                actionHistory(tenantId, process.getProcessInstanceId(),
+                        !parallelAddSignTask && parallelDetail == null ? taskDefinitionKey : null)));
     }
 
     @Override
@@ -1044,20 +1043,23 @@ public class FmTaskRuntimeLogicServiceImpl implements IFmTaskRuntimeLogicService
     }
 
     private List<FmTaskActionView> actionHistory(
-            String tenantId, String processInstanceId) {
+            String tenantId, String processInstanceId, String restrictedTaskKey) {
         Map<String, Object> parameters = new HashMap<>();
         parameters.put("tenantId", tenantId);
         parameters.put("processInstanceId", processInstanceId);
         return taskActionService.selectListByParams(
                 parameters, "ACTION_DATE", "ASC").getValue().stream()
-                .map(this::actionView).toList();
+                .map(action -> actionView(action, restrictedTaskKey)).toList();
     }
 
-    private FmTaskActionView actionView(FmTaskAction action) {
+    private FmTaskActionView actionView(FmTaskAction action, String restrictedTaskKey) {
+        boolean hideOpinion = restrictedTaskKey != null
+                && restrictedTaskKey.equals(action.getTaskDefKey())
+                && action.getActionType().startsWith("PARALLEL_ADD_SIGN_");
         return new FmTaskActionView(
                 action.getActionType(), action.getOutcome(),
-                action.getActorAccount(), action.getCommentText(),
-                action.getReason(), action.getActionDate());
+                action.getActorAccount(), hideOpinion ? null : action.getCommentText(),
+                hideOpinion ? null : action.getReason(), action.getActionDate());
     }
 
     private FmTaskAssignmentSnapshot latestAssignmentSnapshot(
