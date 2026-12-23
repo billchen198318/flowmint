@@ -263,7 +263,7 @@ public class FmProcessRuntimeController extends CoreApiSupport {
 			setDefaultResponseJsonResult(taskRuntimeLogicService.action(
 					tenantId, request), result);
 		} catch (Exception exception) {
-			exceptionResult(result, exception);
+			workflowError(result, exception, "簽核失敗，請稍後再試");
 		}
 		return ResponseEntity.ok(result);
 	}
@@ -480,9 +480,16 @@ public class FmProcessRuntimeController extends CoreApiSupport {
 							request.uploadSessionId(),
 							request.processVersionNo())), result);
 		} catch (Exception exception) {
-			exceptionResult(result, exception);
+			workflowError(result, exception, "送單失敗，請稍後再試");
 		}
 		return ResponseEntity.ok(result);
+	}
+
+	private void workflowError(DefaultControllerJsonResultObj<?> result, Exception exception, String fallback) {
+		exceptionResult(result, exception);
+		if (!(exception instanceof ServiceException) || exception.getCause() != null) {
+			result.setMessage(fallback);
+		}
 	}
 
 }

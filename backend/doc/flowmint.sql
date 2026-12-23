@@ -6581,6 +6581,32 @@ COMMIT;
 SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
 
 --
+-- Table structure for table `tb_sys_mail_sequence`
+--
+
+DROP TABLE IF EXISTS `tb_sys_mail_sequence`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `tb_sys_mail_sequence` (
+  `MAIL_DATE` char(8) NOT NULL,
+  `CURRENT_NO` int(11) NOT NULL,
+  PRIMARY KEY (`MAIL_DATE`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `tb_sys_mail_sequence`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `tb_sys_mail_sequence` WRITE;
+/*!40000 ALTER TABLE `tb_sys_mail_sequence` DISABLE KEYS */;
+/*!40000 ALTER TABLE `tb_sys_mail_sequence` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
 -- Table structure for table `tb_sys_menu`
 --
 
@@ -7295,4 +7321,4 @@ SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*M!100616 SET NOTE_VERBOSITY=@OLD_NOTE_VERBOSITY */;
 
--- Dump completed on 2026-12-23 10:14:05
+-- Dump completed on 2026-12-23 15:20:55
