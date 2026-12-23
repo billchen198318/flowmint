@@ -15,6 +15,10 @@ public final class FmAiProviderCatalog {
 			"GROQ", Set.of("api.groq.com"),
 			"OPENROUTER", Set.of("openrouter.ai"));
 
+	public static Set<String> providerTypes() {
+		return ALLOWED_HOSTS.keySet();
+	}
+
 	private FmAiProviderCatalog() {
 	}
 

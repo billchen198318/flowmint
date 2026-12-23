@@ -6,7 +6,9 @@
 
 <a id="new-030"></a>
 
-## NEW-030　將全部 140 條 MariaDB CHECK 移至 Java【P0 最高優先｜規範已更新，待實作與驗證】
+## NEW-030　將全部 140 條 MariaDB CHECK 移至 Java【P0 最高優先｜本機已移轉，待新建庫與加簽回歸】
+
+**2026-12-23 本機結果**　已用 MariaDB 命令套用[移轉腳本](backend/doc/migrations/2026-12-23-new-030-java-validation.sql)。53 張受影響的表合計仍為 785 筆，CHECK 從 140 降至 0。全部 `fm_*` 表仍有 59 個主鍵、98 個唯一約束、8 個外鍵。674 項 Fm*Test 通過。隔離庫驗證與[回復腳本](backend/doc/rollback/2026-12-23-new-030-java-validation.sql)使用條件見第 41 篇。尚待重新匯出安裝檔、重建測試庫並執行循序與平行加簽回歸。
 
 **優先處理**　先統一 `fm_task_action.ACTION_TYPE` 的 Java 驗證。[NEW-029](#new-029) 已證實，Java 支援的加簽動作若未同步納入資料庫 CHECK，完成加簽就會回滾。本機補丁已解除該次阻塞，仍需防止日後新增代碼時再次發生。
 

@@ -15,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 public class FmAiAccessLedger {
 
-	private static final Set<String> ACCESS_TYPES = Set.of(
+	public static final Set<String> ACCESS_TYPES = Set.of(
 			"CLICK", "START", "CACHE_HIT", "READ", "SUCCEEDED", "FAILED");
 	private final IFmAiAnalysisAccessService accessService;
 

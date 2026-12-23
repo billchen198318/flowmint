@@ -1,5 +1,7 @@
 package org.qifu.fm.logic.impl;
 
+import org.qifu.fm.domain.validation.FmCodes;
+
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -1063,7 +1065,7 @@ public class FmProcessDefLogicServiceImpl implements IFmProcessDefLogicService {
         for (FmProcessStartPolicyCommand command : commands) {
             if (command == null || command.policySeq() == null || command.policySeq() < 1
                     || !sequences.add(command.policySeq())
-                    || !Set.of("ALL", "ACCOUNT", "ORG_UNIT", "APPROVAL_GROUP")
+                    || !FmCodes.START_SUBJECTS
                             .contains(command.subjectType())
                     || !Set.of("Y", "N").contains(command.allowStart())
                     || (!"ALL".equals(command.subjectType())
@@ -1170,7 +1172,7 @@ public class FmProcessDefLogicServiceImpl implements IFmProcessDefLogicService {
                     || !taskKeys.contains(command.taskDefKey()) || command.ruleSeq() == null
                     || command.ruleSeq() < 1
                     || !identities.add(command.taskDefKey() + ":" + command.ruleSeq())
-                    || !resolverTypes().contains(command.resolverType())
+                    || !FmAssignmentRuleConfigValidator.RESOLVER_TYPES.contains(command.resolverType())
                     || command.maxResults() == null || command.maxResults() < 1
                     || command.maxResults() > 1000
                     || !Set.of("ACTIVE", "INACTIVE").contains(command.status())) {
@@ -1198,14 +1200,6 @@ public class FmProcessDefLogicServiceImpl implements IFmProcessDefLogicService {
         }
         assignmentRuleService.replaceVersion(version.getTenantId(), version.getProcessDefId(),
                 version.getVersionNo(), rules);
-    }
-
-    private Set<String> resolverTypes() {
-        return Set.of("FIXED_ACCOUNT", "APPROVAL_GROUP", "INITIATOR_ORG_HEAD",
-                "PARENT_ORG_HEAD", "NEXT_HIGHER_LEVEL_HEAD", "TARGET_LEVEL_HEAD",
-                "LEVEL_HEAD_CHAIN", "ROOT_ORG_HEAD", "DIRECT_MANAGER", "MANAGER_CHAIN",
-                "ORG_TITLE", "ORG_DUTY", "APPROVAL_AUTHORITY", "FORM_ACCOUNT_FIELD",
-                "FORM_ACCOUNT_FIELD_MANAGER");
     }
 
     private FmTaskAssignmentRule copyAssignmentRule(FmProcessVersion version,
@@ -1255,14 +1249,13 @@ public class FmProcessDefLogicServiceImpl implements IFmProcessDefLogicService {
                 || StringUtils.isAnyBlank(command.taskDefKey(), command.taskName())
                 || !taskKeys.contains(command.taskDefKey())
                 || !submittedKeys.add(command.taskDefKey())
-                || !Set.of("ASSIGNEE", "CANDIDATE", "ALL", "SEQUENTIAL",
-                        "APPLICANT_CORRECTION")
+                || !FmCodes.TASK_MODES
                         .contains(command.assignmentMode())
-                || !Set.of("ALLOW", "SKIP_TO_NEXT", "REQUIRE_ALTERNATE", "INCIDENT")
+                || !FmCodes.SELF_APPROVAL
                         .contains(command.selfApprovalPolicy())
-                || !Set.of("KEEP_EACH_LEVEL", "MERGE_CONSECUTIVE", "SKIP_ALREADY_APPROVED")
+                || !FmCodes.DUPLICATES
                         .contains(command.duplicatePolicy())
-                || !Set.of("NEVER", "ALWAYS", "ON_REJECT_RETURN")
+                || !FmCodes.COMMENTS
                         .contains(command.commentRequired())
                 || !isYesNo(command.allowReject())
                 || !isYesNo(command.allowReturn())

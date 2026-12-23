@@ -1,10 +1,17 @@
 # FlowMint 的 MariaDB CHECK 盤點與 Java 移轉評估
 
-2026-12-23，本機 flowmint，MariaDB 12.3.2，查詢時 CHECK 已啟用。範圍為表名前三字元是 fm_ 的基礎表。未讀取匯出檔，未變更資料庫。
+2026-12-23，本機 flowmint，MariaDB 12.3.2。下方盤點保留移轉前的條件，範圍為表名前三字元是 fm_ 的基礎表。本機套用移轉後剩餘 0 條 CHECK。
+
+## 本機移轉與驗證
+
+- `org.qifu.fm.domain.validation` 的 `FmWriteInterceptor` 由 `MyBatisConfig` 註冊。寫入前由 `FmWriteValidation` 驗證實體及更新命令，代碼集見 `FmCodes`、`FmTaskActionType` 及各領域的既有定義。涉及跨欄位的部分更新會視需要鎖定並讀取原值。
+- 無 CHECK 的隔離庫驗證了 137 條 MyBatis 規則的合法與非法值，另實際寫入 21 種簽核動作並回滾。其餘 3 條走 JDBC。附件由 `FmAttachmentBindingService` 拒絕負檔案大小，狀態使用固定 SQL 值，負值有單元測試。指派異常由 `FmAssignmentIncidentRecorder` 寫入固定狀態，隔離庫已驗證 OPEN、RESOLVED、IGNORED。
+- 其他環境先停用舊版寫入程式並部署新版 Java，再於維護時段套用[移轉腳本](migrations/2026-12-23-new-030-java-validation.sql)。直接 SQL 可繞過 Java，應限制寫入權限。若匯入舊版安裝檔，須重新套用此腳本。
+- MariaDB 逐表提交 DDL。完整移除後如需還原，先停寫並確認現有資料符合原條件，再執行[回復腳本](rollback/2026-12-23-new-030-java-validation.sql)。若移轉中斷，先核對已移除的條件。隔離庫已驗證移除、還原 140 條、再次移除及重複套用移轉腳本。
 
 ## 移轉目標與順序
 
-依[資料庫規範](13-資料庫規範.md)及 [NEW-030](../../BUG_AUDIT_NEW.md#new-030)，全部 140 條 CHECK 都要移轉至 Java，最終以新建庫及升級庫的 `fm_*` 表均無 CHECK 為驗收標準。以下是盤點基準與移轉計畫，實作尚未完成。每批先驗證所有寫入入口，再移除資料庫限制。
+依[資料庫規範](13-資料庫規範.md)及 [NEW-030](../../BUG_AUDIT_NEW.md#new-030)，最終以新建庫及升級庫的 `fm_*` 表均無 CHECK 為驗收標準。以下是原始盤點基準與移轉計畫。
 
 | 移轉順序 | 條數 | Java 驗證重點 |
 |---|---:|---|

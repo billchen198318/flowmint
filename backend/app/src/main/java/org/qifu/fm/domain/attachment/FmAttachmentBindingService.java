@@ -83,6 +83,11 @@ public class FmAttachmentBindingService {
                  ORDER BY CDATE, OID
                 """, sessionParameters);
         assertMatchingFiles(submittedFiles, files);
+        for (Map<String, Object> file : files) {
+            if (!(file.get("FILE_SIZE") instanceof Number size) || size.longValue() < 0) {
+                throw new ServiceException("附件大小不可為空或負數");
+            }
+        }
         if (files.stream().anyMatch(file -> !"CLEAN".equals(file.get("SCAN_STATUS")))) {
             throw new ServiceException("附件尚未通過安全檢查，無法送出表單");
         }

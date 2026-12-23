@@ -1,6 +1,7 @@
 package org.qifu.fm.domain.datasource;
 
 import java.util.Map;
+import java.util.Set;
 
 import org.qifu.base.exception.ServiceException;
 
@@ -14,6 +15,10 @@ public final class FmDataSourceDriverCatalog {
 			"MARIADB", "jdbc:mariadb:",
 			"ORACLE", "jdbc:oracle:",
 			"MSSQL", "jdbc:sqlserver:");
+
+	public static Set<String> databaseTypes() {
+		return DRIVERS.keySet();
+	}
 
 	private FmDataSourceDriverCatalog() {
 	}

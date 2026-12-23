@@ -55,6 +55,24 @@ class FmAttachmentBindingServiceTest {
     }
 
     @Test
+    void rejectsNegativeFileSizeBeforePromotion() throws Exception {
+        var jdbc = mock(NamedParameterJdbcTemplate.class);
+        when(jdbc.queryForList(anyString(), any(MapSqlParameterSource.class), eq(String.class)))
+                .thenReturn(List.of("batch"));
+        when(jdbc.queryForList(anyString(), any(MapSqlParameterSource.class)))
+                .thenReturn(List.of(Map.of("ATTACHMENT_ID", "A", "FIELD_KEY", "invoice",
+                        "SCAN_STATUS", "CLEAN", "FILE_SIZE", -1L)));
+        var storage = mock(FmAttachmentStorageService.class);
+        var binding = new FmAttachmentBindingService(jdbc, storage, new ObjectMapper());
+        var failure = assertThrows(org.qifu.base.exception.ServiceException.class,
+                () -> binding.bind("A01", "batch", "owner", "form", 1, "data", new Date(),
+                        "{\"components\":[{\"type\":\"file\",\"key\":\"invoice\"}]}",
+                        Map.of("invoice", List.of("A"))));
+        assertTrue(failure.getMessage().contains("附件大小"));
+        org.mockito.Mockito.verifyNoInteractions(storage);
+    }
+
+    @Test
     void bindingLocksOpenSessionBeforeReadingFiles() throws Exception {
         NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
         when(jdbc.queryForList(anyString(), any(MapSqlParameterSource.class),

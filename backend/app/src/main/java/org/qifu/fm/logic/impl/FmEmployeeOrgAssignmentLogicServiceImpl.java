@@ -1,5 +1,7 @@
 package org.qifu.fm.logic.impl;
 
+import org.qifu.fm.domain.validation.FmCodes;
+
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -35,7 +37,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class FmEmployeeOrgAssignmentLogicServiceImpl implements IFmEmployeeOrgAssignmentLogicService {
 
-	private static final List<String> MANAGER_SOURCES = List.of("ORG_HEAD", "PARENT_HEAD", "EXPLICIT", "NONE");
 
 	private final IFmEmployeeService employeeService;
 	private final IFmEmployeeOrgAssignmentService assignmentService;
@@ -169,7 +170,7 @@ public class FmEmployeeOrgAssignmentLogicServiceImpl implements IFmEmployeeOrgAs
 		if (StringUtils.isAnyBlank(command.orgUnitId(), command.titleId(), command.managerSource())) {
 			throw new ServiceException(BaseSystemMessage.parameterIncorrect());
 		}
-		if (!MANAGER_SOURCES.contains(command.managerSource())) {
+		if (!FmCodes.MANAGER_SOURCES.contains(command.managerSource())) {
 			throw new ServiceException("直屬主管來源不正確");
 		}
 		if (command.effectiveFrom() == null
