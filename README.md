@@ -26,6 +26,8 @@ IT 人員或流程管理員可透過內建設計器配置表單、簽核規則�
 
 ## 使用 FlowMint
 
+想直接用自然語言建立簽核應用？參考 [Codex 操作教學](backend/doc/39-使用Codex建立表單流程與資料動作.md)，從描述需求、建立測試庫草稿、Playwright 驗收，到產生供 IT 匯入的 SQL 套件。
+
 FlowMint 將一個可執行的簽核應用拆成「組織與人員」、「表單」、「簽核流程」及「執行權限」四部分。建議依下列順序初始化；前一步尚未完成時，不要先發布後面的流程：
 
 ```text
@@ -1425,6 +1427,8 @@ git diff --check
 ## 文件索引
 
 核心文件位於 `backend/doc`：
+
+- [使用 Codex 建立表單、流程與 Data Action](backend/doc/39-使用Codex建立表單流程與資料動作.md)
 
 - [新系統總綱](backend/doc/00-新系統總綱.md)
 - [核心資料模型](backend/doc/01-核心資料模型.md)
