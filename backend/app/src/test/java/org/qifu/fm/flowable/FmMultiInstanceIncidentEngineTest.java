@@ -154,6 +154,7 @@ class FmMultiInstanceIncidentEngineTest {
                 var history = new DefaultResult<List<FmTaskAction>>();
                 when(actions.selectListByParams(any(), any(), any())).thenReturn(history);
                 FmTaskAction alice = new FmTaskAction();
+                alice.setActionType("APPROVE");
                 alice.setActorAccount("alice");
                 alice.setOutcome("APPROVED");
                 history.setValue(List.of(alice));
@@ -162,6 +163,7 @@ class FmMultiInstanceIncidentEngineTest {
                 assertEquals(List.of("bob"), engine.getRuntimeService().getVariable(
                         partial.getId(), FmTaskAssignmentListener.VARIABLE_MI_ACCOUNTS));
                 FmTaskAction bob = new FmTaskAction();
+                bob.setActionType("APPROVE");
                 bob.setActorAccount("bob");
                 bob.setOutcome("APPROVED");
                 history.setValue(List.of(alice, bob));
@@ -169,6 +171,26 @@ class FmMultiInstanceIncidentEngineTest {
                         "miIncidentTest", variables);
                 assertEquals(0, engine.getRuntimeService().createProcessInstanceQuery()
                         .processInstanceId(done.getId()).count());
+                var resubmit = new FmTaskAction();
+                resubmit.setActionType("RESUBMIT");
+                history.setValue(List.of(alice, bob, resubmit));
+                var revised = engine.getRuntimeService().startProcessInstanceByKey(
+                        "miIncidentTest", variables);
+                assertEquals(List.of("alice", "bob"), engine.getRuntimeService().getVariable(
+                        revised.getId(), FmTaskAssignmentListener.VARIABLE_MI_ACCOUNTS));
+                policy.setDuplicatePolicy("MERGE_CONSECUTIVE");
+                history.setValue(List.of(alice, resubmit, bob, resubmit));
+                var repeated = engine.getRuntimeService().startProcessInstanceByKey(
+                        "miIncidentTest", variables);
+                assertEquals(List.of("alice", "bob"), engine.getRuntimeService().getVariable(
+                        repeated.getId(), FmTaskAssignmentListener.VARIABLE_MI_ACCOUNTS));
+                history.setValue(List.of(alice, resubmit, bob));
+                var consecutive = engine.getRuntimeService().startProcessInstanceByKey(
+                        "miIncidentTest", variables);
+                assertEquals(List.of("alice"), engine.getRuntimeService().getVariable(
+                        consecutive.getId(), FmTaskAssignmentListener.VARIABLE_MI_ACCOUNTS));
+                policy.setDuplicatePolicy("SKIP_ALREADY_APPROVED");
+                history.setValue(List.of(alice, bob));
                 policy.setSelfApprovalPolicy("SKIP_TO_NEXT");
                 var selfVariables = new java.util.HashMap<>(variables);
                 selfVariables.put("flowmintInitiatorAccount", "alice");

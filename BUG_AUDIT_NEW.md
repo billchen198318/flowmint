@@ -2,6 +2,24 @@
 
 2026-12-20｜內部電子表單與簽核流程
 
+簽核回歸測試請見 [40-簽核流程實測與回歸測試紀錄](backend/doc/40-簽核流程實測與回歸測試紀錄.md)，可查閱[測試順序與進度](backend/doc/40-簽核流程實測與回歸測試紀錄.md#測試順序)、[實測單號](backend/doc/40-簽核流程實測與回歸測試紀錄.md#已完成的瀏覽器實測)及[併發問題與回歸範圍](backend/doc/40-簽核流程實測與回歸測試紀錄.md#併發問題與回歸範圍)。
+
+<a id="new-028"></a>
+
+## NEW-028　總務退回請購單後，補件重送成功但主管待辦無人可簽【已修正，兩條路徑與原單回歸通過】
+
+2026-12-23，A01 資料庫重設後，請購流程 v1。單號 PR-A01-202612-000001，流程 ID `c69919d8-fea4-11f1-8280-902e16ae3e2d`。與 NEW-027 同號，流程 ID 不同。
+
+**重現**　tester 送出辦公用品請購，fm00830 核准，fm00820 退回申請人補件。tester 修改主旨、第二項數量由 5 改為 6，含稅總額由 472.50 變成 525，專案總額 600，重新送出。
+
+**實際**　畫面顯示簽核處理完成，RESUBMIT 一筆，版次 2 → 3。流程 RUNNING、表單 SUBMITTED。新建的 departmentApproval 待辦無承辦人、無候選人，fm_assignment_incident 留下 OPEN / RESOLVER_FAILED，訊息為「套用自簽與重複簽核政策後沒有可指派的簽核人」。保留現場，未改派。
+
+**原因與對照**　[指派監聽器](backend/app/src/main/java/org/qifu/fm/flowable/FmTaskAssignmentListener.java#L380) 按流程 ID 查詢全部 APPROVE。MERGE_CONSECUTIVE 排除最後核准人，未區分退回前後的輪次。總務退回時最後核准人是唯一主管 fm00830。採購退回的對照單 000002 最後核准人是 fm00820，重送後主管仍能收到待辦並完成後續流程。
+
+**修正**　MERGE_CONSECUTIVE 與 SKIP_ALREADY_APPROVED 只採計最後一次 RESUBMIT 後的核准。另在原單重試時發現 Flowable 指派後再儲存舊 Task 會發生版本衝突。[異常處理服務](backend/app/src/main/java/org/qifu/fm/logic/impl/FmIncidentOperationsLogicServiceImpl.java) 改在同一交易內先清除異常類別並存檔，再執行指派。重試與人工改派共用此順序。
+
+**2026-12-23 回歸**　[兩條補件路徑](backend/doc/40-簽核流程實測與回歸測試紀錄.md#補件重送) 新單 000003、000004 均由 fm00830 重新核准。原單 000001 經 tester 執行「重新解析 Retry」後異常為 RESOLVED。三張均結案，無殘留待辦或執行實例。84 項相關測試通過，含同輪重複簽核與多次補件。人工指定改派未另做瀏覽器驗證。
+
 ## NEW-026　名片校稿已指派，申請人仍無法操作確認欄位【已修正，原單結案通過】
 
 2026-12-22，A01 重建資料庫後，tester 送出 BC-A01-202612-000001。fm00830 主管及 fm00820 行政審查通過後，申請人收到 applicantProofConfirmation 待辦。此處 NEW-019 指派已正常，但校稿決定與最終確認均為 disabled，不能選擇 CONFIRM 或勾選確認，未進入印製授權。
@@ -11,6 +29,8 @@
 **驗證**　正式建置成功，前端 38 項測試通過，包含[新增 4 項權限測試](frontend-v-nx/tests/task-field-policy.test.mjs)。Playwright 重開原單，僅上述三個表單欄位可編輯。tester 選擇 CONFIRM 並勾選最終確認，fm00820e01 完成模擬印製授權。MariaDB 複查 2026-12-22 19:14:20 已 COMPLETED，Flowable 無殘留待辦、執行實例或指派異常。未實際印製。
 
 **另待確認**　申請印量 printQuantity 為 100，授權印量 authorizedQuantity 空白仍可結案。需釐清未另填時是否沿用申請印量。
+
+<a id="new-027"></a>
 
 ## NEW-027　請購財務核准時金額核決人清單為空，核准回滾【已修正，實際財務核准結案】
 
@@ -232,6 +252,8 @@ NEW-017 與 NEW-010 已完成，本輪結束。其餘 18 項維持暫緩。
 
 **依據**　[README](README.md#L685) 與 [API 規格](backend/doc/08-API規格.md#L130) 要求同識別碼、同內容回傳原結果。[起單比對](backend/app/src/main/java/org/qifu/fm/logic/impl/FmProcessRuntimeLogicServiceImpl.java#L752) 使用目前表單內容，而[補件儲存](backend/app/src/main/java/org/qifu/fm/logic/impl/FmTaskRuntimeLogicServiceImpl.java#L727) 會改寫該內容。舊清單 BUG-140 覆核的是流程版本或狀態改變後的重試，這裡即使流程版本不變也會發生。
 
+<a id="new-003"></a>
+
 ## NEW-003　轉派後再次循序加簽，待辦可能回到已轉出的人　【暫緩修正】
 
 **重現**　節點允許轉派及循序加簽。甲請乙加簽，乙回覆後，甲把待辦轉派給丙。丙再請丁加簽，丁回覆。檢查甲、丙的待辦和第二次回覆歷程。
@@ -417,6 +439,8 @@ NEW-017 與 NEW-010 已完成，本輪結束。其餘 18 項維持暫緩。
 **依據**　[歷程查詢](backend/app/src/main/resources/org/qifu/fm/mapper/FmProcessInstanceMapper.xml#L324) 分別尋找符合結果、起日、迄日的動作。不同筆動作可以分別滿足三個條件。已取出 Mapper 的條件片段，展開共用條件並轉換參數，在記憶體 SQLite 驗證，未執行完整 MariaDB 分頁查詢。
 
 **驗收**　處理結果和日期範圍須由同一筆本人動作滿足，清單及總筆數一致。
+
+<a id="new-018"></a>
 
 ### NEW-018　平行加簽結束後轉派，接手者可能打不開待辦　【暫緩修正】
 
