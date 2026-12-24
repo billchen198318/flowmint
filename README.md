@@ -242,7 +242,8 @@ Custom JavaScript 支援 `onFormLoad`、`onFieldChange`、`beforeSubmit`、`afte
 2. 選擇代理範圍：全部工作、指定流程或指定簽核群組；後兩者需再選對應識別碼。
 3. 設定是否允許再次轉代理、狀態、開始時間、結束時間及原因後儲存。
 4. 代理必須已生效且雙方帳號有效。工作代理只影響待辦處理，不授權代理人代替委託人發起申請。
-5. 代理人收到 Delegated Task 後應先處理並 Resolve 歸還 owner；不能把代理中的 Task 當成一般待辦直接核准。
+5. 選「工作委託」時，由原處理人手動委託，代理人回覆後交還本人核決。
+6. 選「請假代簽」時，授權生效期間新建的符合範圍待辦直接派給代理人，沿用原簽核人的層級、額度及節點政策。既有待辦不變，到期也不收回已派出的待辦。
 
 ### Form 完整操作：`FM_PROG005D0001`
 
@@ -589,7 +590,8 @@ FlowMint Phase 1～5 平台能力、Runtime／Workspace 重構及 AI 簽核解�
 - 工作代理與代起單授權分開，不能拿簽核代理權限冒用他人申請。
 - `DELEGATE` 使用 Flowable delegation 保留原 Task owner，暫交代理人處理。
 - `RESOLVE` 只允許目前代理人把工作交還原 owner。
-- 代理中的 Task 不可直接核准、退回、駁回或補件重送。
+- 手動委託中的 Task 不可直接核准、退回、駁回或補件重送。
+- 請假代簽使用獨立的範圍代碼 LEAVE_ALL、LEAVE_PROCESS、LEAVE_APPROVAL_GROUP。代理人可直接依節點政策核決。原有授權仍只供手動委託使用，詳見 [NEW-034](BUG_AUDIT_NEW.md#new-034)。
 - 委託與歸還皆保存 Task Action、表單快照與指派快照。
 
 ### 11. 流程設計與版本（`FM_PROG004D0001`）

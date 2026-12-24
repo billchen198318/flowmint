@@ -279,7 +279,8 @@ public class FmOrganizationHealthLogicServiceImpl implements IFmOrganizationHeal
 				}
 			}
 		}
-		issues.addAll(delegationCycleIssues(values, accountLabels));
+		values.stream().collect(Collectors.partitioningBy(v -> v.getScopeType().startsWith("LEAVE_")))
+				.values().forEach(group -> issues.addAll(delegationCycleIssues(group, accountLabels)));
 		return issues;
 	}
 
@@ -312,7 +313,7 @@ public class FmOrganizationHealthLogicServiceImpl implements IFmOrganizationHeal
 			if (nextTo != null && !nextFrom.before(nextTo)) {
 				continue;
 			}
-			String edgeScope = "ALL".equals(edge.getScopeType()) ? null : scope(edge);
+			String edgeScope = List.of("ALL", "LEAVE_ALL").contains(edge.getScopeType()) ? null : scope(edge);
 			if (scope != null && edgeScope != null && !scope.equals(edgeScope)) {
 				continue;
 			}
@@ -481,7 +482,11 @@ public class FmOrganizationHealthLogicServiceImpl implements IFmOrganizationHeal
 	}
 
 	private boolean scopesOverlap(FmWorkflowDelegation left, FmWorkflowDelegation right) {
-		return "ALL".equals(left.getScopeType()) || "ALL".equals(right.getScopeType())
+		if (left.getScopeType().startsWith("LEAVE_") != right.getScopeType().startsWith("LEAVE_")) {
+			return false;
+		}
+		return List.of("ALL", "LEAVE_ALL").contains(left.getScopeType())
+				|| List.of("ALL", "LEAVE_ALL").contains(right.getScopeType())
 				|| left.getScopeType().equals(right.getScopeType())
 				&& StringUtils.equals(left.getScopeRefId(), right.getScopeRefId());
 	}
@@ -494,6 +499,9 @@ public class FmOrganizationHealthLogicServiceImpl implements IFmOrganizationHeal
 	private String scopeLabel(FmWorkflowDelegation value) {
 		String type = switch (StringUtils.defaultString(value.getScopeType())) {
 			case "ALL" -> "全部流程";
+			case "LEAVE_ALL" -> "請假代簽／全部流程";
+			case "LEAVE_PROCESS" -> "請假代簽／指定流程";
+			case "LEAVE_APPROVAL_GROUP" -> "請假代簽／指定簽核群組";
 			case "PROCESS" -> "指定流程";
 			case "APPROVAL_GROUP" -> "指定簽核群組";
 			default -> "未識別範圍";

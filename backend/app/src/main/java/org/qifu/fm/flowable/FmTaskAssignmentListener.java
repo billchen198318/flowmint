@@ -2,6 +2,7 @@ package org.qifu.fm.flowable;
 
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +56,7 @@ public class FmTaskAssignmentListener implements TaskListener {
     private final FmAssignmentIncidentRecorder incidentRecorder;
     private final FmNotificationPublisher notificationPublisher;
     private final IFmTaskActionService taskActionService;
+    private final FmLeaveAssignment leaveAssignment;
 
     public FmTaskAssignmentListener(
             IFmTaskAssignmentRuleService assignmentRuleService,
@@ -64,6 +66,7 @@ public class FmTaskAssignmentListener implements TaskListener {
             FmAssignmentIncidentRecorder incidentRecorder,
             FmNotificationPublisher notificationPublisher,
             IFmTaskActionService taskActionService,
+            FmLeaveAssignment leaveAssignment,
             ObjectMapper objectMapper) {
         this.assignmentRuleService = assignmentRuleService;
         this.taskPolicyService = taskPolicyService;
@@ -72,6 +75,7 @@ public class FmTaskAssignmentListener implements TaskListener {
         this.incidentRecorder = incidentRecorder;
         this.notificationPublisher = notificationPublisher;
         this.taskActionService = taskActionService;
+        this.leaveAssignment = leaveAssignment;
         this.objectMapper = objectMapper;
     }
 
@@ -105,8 +109,15 @@ public class FmTaskAssignmentListener implements TaskListener {
                     ? savedMultiInstanceAssignment(task)
                     : resolveAssignment(context, task.getTaskDefinitionKey(), policy,
                             task.getProcessInstanceId(), false);
-            applyAssignment(task, policy, resolved.accounts());
             Date now = new Date();
+            Map<String, String> grants = new LinkedHashMap<>();
+            Map<String, String> replacements = assignAtCreation(task, context, policy,
+                    resolved, now, grants);
+            String path = resolved.resolutionContext();
+            if (!replacements.isEmpty()) {
+                path = objectMapper.writeValueAsString(Map.of("original", objectMapper.readTree(path),
+                        "leaveAssignees", replacements, "delegationIds", grants));
+            }
             runtimeAuditService.recordAssignmentSnapshot(
                     new FmAssignmentSnapshotCommand(
                             context.tenantId(),
@@ -117,14 +128,16 @@ public class FmTaskAssignmentListener implements TaskListener {
                             resolved.resolverType(),
                             context.initiatorAccount(),
                             context.initiatorOrgUnitId(),
-                            resolved.resolutionContext(),
+                            path,
                             "CANDIDATE".equals(policy.getAssignmentMode())
                                     ? "CANDIDATE" : "ASSIGNEE",
-                            resolved.candidates()),
+                            resolved.candidates(), replacements),
                     now);
             notificationPublisher.taskAssigned(
                     context.tenantId(), task.getId(), task.getName(),
-                    assignmentNotificationRecipients(task, policy, resolved.accounts()),
+                    assignmentNotificationRecipients(task, policy, resolved.accounts().stream()
+                            .map(a -> replacements.getOrDefault(a, a))
+                            .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new))),
                     context.initiatorAccount(), now);
         } catch (ServiceException exception) {
             RuntimeContext context = context(task);
@@ -178,11 +191,19 @@ public class FmTaskAssignmentListener implements TaskListener {
             throw new ServiceException("Multi-instance 簽核人快照不存在");
         }
         List<FmResolverCandidateView> candidates = new ArrayList<>();
+        Map<String, Set<String>> groups = new LinkedHashMap<>();
         for (Object value : values) {
             if (!(value instanceof Map<?, ?> candidate)
                     || !(candidate.get("account") instanceof String account)
                     || !accounts.contains(account)) {
                 throw new ServiceException("Multi-instance 簽核人快照格式不正確");
+            }
+            if (candidate.get("groups") instanceof List<?> ids) {
+                for (Object id : ids) {
+                    if (id instanceof String group) {
+                        groups.computeIfAbsent(account, key -> new LinkedHashSet<>()).add(group);
+                    }
+                }
             }
             candidates.add(new FmResolverCandidateView(
                     (String) candidate.get("employeeId"), account,
@@ -190,7 +211,7 @@ public class FmTaskAssignmentListener implements TaskListener {
         }
         return new ResolvedAssignment(accounts, candidates, "MULTI_INSTANCE_SNAPSHOT",
                 objectMapper.writeValueAsString(Map.of("source", "preflight",
-                        "accounts", accounts)));
+                        "accounts", accounts)), groups);
     }
 
     public void prepareMultiInstance(DelegateExecution execution, String taskDefKey) {
@@ -206,7 +227,9 @@ public class FmTaskAssignmentListener implements TaskListener {
             execution.setVariable(VARIABLE_MI_ACCOUNTS, accounts);
             execution.setVariable(VARIABLE_MI_CANDIDATES, resolved.candidates().stream()
                     .map(candidate -> {
-                        Map<String, String> item = new java.util.LinkedHashMap<>();
+                        Map<String, Object> item = new LinkedHashMap<>();
+                        item.put("groups", List.copyOf(resolved.groups()
+                                .getOrDefault(candidate.account(), Set.of())));
                         item.put("employeeId", candidate.employeeId());
                         item.put("account", candidate.account());
                         item.put("displayName", candidate.displayName());
@@ -304,6 +327,7 @@ public class FmTaskAssignmentListener implements TaskListener {
         Set<String> accounts = new LinkedHashSet<>();
         Map<String, FmResolverCandidateView> candidates = new java.util.LinkedHashMap<>();
         List<Map<String, Object>> resolutionPath = new ArrayList<>();
+        Map<String, Set<String>> groups = new LinkedHashMap<>();
         boolean authorityChainComplete = false;
         for (FmTaskAssignmentRule rule : rules) {
             FmResolverPreviewView resolved = rules.size() == 1
@@ -314,9 +338,15 @@ public class FmTaskAssignmentListener implements TaskListener {
                 throw new ServiceException(resolved.message());
             }
             authorityChainComplete = rules.size() == 1 && resolved.authorityChainComplete();
+            String group = "APPROVAL_GROUP".equals(rule.getResolverType())
+                    ? objectMapper.readTree(StringUtils.defaultIfBlank(rule.getResolverConfig(), "{}"))
+                            .path("approvalGroupId").asString("") : "";
             for (FmResolverCandidateView candidate : resolved.candidates()) {
                 if (StringUtils.isNotBlank(candidate.account())) {
                     accounts.add(candidate.account());
+                    if (!group.isBlank()) {
+                        groups.computeIfAbsent(candidate.account(), key -> new LinkedHashSet<>()).add(group);
+                    }
                     candidates.putIfAbsent(candidate.account(), candidate);
                 }
             }
@@ -351,7 +381,7 @@ public class FmTaskAssignmentListener implements TaskListener {
                 accounts,
                 List.copyOf(candidates.values()),
                 resolverType,
-                objectMapper.writeValueAsString(resolutionPath));
+                objectMapper.writeValueAsString(resolutionPath), groups);
     }
 
     private void applySelfApprovalPolicy(FmTaskPolicy policy, String initiatorAccount,
@@ -421,23 +451,62 @@ public class FmTaskAssignmentListener implements TaskListener {
         excluded.forEach(candidates::remove);
     }
 
-    private void applyAssignment(
-            DelegateTask task,
-            FmTaskPolicy policy,
-            Set<String> accounts) throws ServiceException {
-        switch (policy.getAssignmentMode()) {
-            case "ASSIGNEE" -> task.setAssignee(accounts.iterator().next());
-            case "CANDIDATE" -> task.addCandidateUsers(accounts);
+
+    // Resolve the original chain first. A sequential task can start long after preflight.
+    private Map<String, String> assignAtCreation(DelegateTask task, RuntimeContext context,
+            FmTaskPolicy policy, ResolvedAssignment resolved, Date now,
+            Map<String, String> grants) throws ServiceException {
+        Set<String> principals = switch (policy.getAssignmentMode()) {
+            case "ASSIGNEE" -> Set.of(resolved.accounts().iterator().next());
+            case "CANDIDATE" -> resolved.accounts();
             case "ALL", "SEQUENTIAL" -> {
                 Object current = task.getVariable("flowmintAssignee");
-                String account = current == null ? null : current.toString();
-                if (StringUtils.isBlank(account) || !accounts.contains(account)) {
+                if (!(current instanceof String account) || !resolved.accounts().contains(account)) {
                     throw new ServiceException("Multi-instance 簽核人變數不正確");
                 }
-                task.setAssignee(account);
+                yield Set.of(account);
             }
             default -> throw new ServiceException("不支援的 User Task 派送方式");
+        };
+        Map<String, String> replacements = new LinkedHashMap<>();
+        Set<String> targets = new LinkedHashSet<>();
+        for (String principal : principals) {
+            var grant = leaveAssignment.find(context.tenantId(), context.processDefId(),
+                    principal, resolved.groups().getOrDefault(principal, Set.of()), now);
+            String target = principal;
+            if (grant != null) {
+                target = grant.getDelegateAccount();
+                if (resolved.accounts().contains(target)) {
+                    throw new ServiceException("請假代簽人與原簽核名單重複");
+                }
+                if ("ALL".equals(policy.getAssignmentMode())) {
+                    leaveAssignment.checkParallelTarget(context.tenantId(), context.processDefId(),
+                            principal, target, resolved.accounts(), resolved.groups(), now);
+                }
+                replacements.put(principal, target);
+                grants.put(principal, grant.getDelegationId());
+            }
+            if (!targets.add(target)) {
+                throw new ServiceException("多位簽核人指向同一請假代簽人");
+            }
         }
+        if (!replacements.isEmpty()) {
+            // Never silently skip a required approval when a proxy is disqualified.
+            Set<String> eligible = new LinkedHashSet<>(replacements.values());
+            Map<String, FmResolverCandidateView> candidates = new LinkedHashMap<>();
+            applySelfApprovalPolicy(policy, context.initiatorAccount(), eligible, candidates);
+            applyDuplicatePolicy(policy, context.tenantId(), task.getProcessInstanceId(),
+                    eligible, candidates);
+            if (eligible.size() != replacements.size()) {
+                throw new ServiceException("請假代簽人不符合自簽或重複簽核政策");
+            }
+        }
+        if ("CANDIDATE".equals(policy.getAssignmentMode())) {
+            task.addCandidateUsers(targets);
+        } else {
+            task.setAssignee(targets.iterator().next());
+        }
+        return replacements;
     }
 
     static List<String> assignmentNotificationRecipients(
@@ -485,6 +554,7 @@ public class FmTaskAssignmentListener implements TaskListener {
             Set<String> accounts,
             List<FmResolverCandidateView> candidates,
             String resolverType,
-            String resolutionContext) {
+            String resolutionContext,
+            Map<String, Set<String>> groups) {
     }
 }

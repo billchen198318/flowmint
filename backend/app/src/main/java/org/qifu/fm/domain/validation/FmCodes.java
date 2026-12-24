@@ -11,7 +11,8 @@ public final class FmCodes {
     public static final Set<String> MANAGER_SOURCES = Set.of("ORG_HEAD", "PARENT_HEAD", "EXPLICIT", "NONE");
     public static final Set<String> DUTY_TYPES = Set.of("APPROVAL", "REVIEW", "NOTIFY");
     public static final Set<String> HEAD_TYPES = Set.of("HEAD", "DEPUTY_HEAD", "ACTING_HEAD");
-    public static final Set<String> DELEGATION_SCOPES = Set.of("ALL", "PROCESS", "APPROVAL_GROUP");
+    public static final Set<String> DELEGATION_SCOPES = Set.of("ALL", "PROCESS", "APPROVAL_GROUP",
+            "LEAVE_ALL", "LEAVE_PROCESS", "LEAVE_APPROVAL_GROUP");
     public static final Set<String> TASK_MODES = Set.of("ASSIGNEE", "CANDIDATE", "ALL", "SEQUENTIAL",
             "APPLICANT_CORRECTION");
     public static final Set<String> SELF_APPROVAL = Set.of("ALLOW", "SKIP_TO_NEXT", "REQUIRE_ALTERNATE",

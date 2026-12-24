@@ -9,6 +9,8 @@ import org.qifu.fm.entity.FmTaskPolicy;
 
 public interface IFmAssignmentResolverService {
 
+    boolean isActiveEmployee(String tenantId, String account) throws ServiceException;
+
     FmResolverPreviewView resolve(
             FmTaskAssignmentRule rule,
             String initiatorAccount) throws ServiceException;

@@ -3,9 +3,7 @@ package org.qifu.fm.flowable;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Method;
@@ -57,11 +55,16 @@ class FmMultiInstanceIncidentEngineTest {
         when(rules.findByVersion("T1", "P1", 1)).thenReturn(List.of());
         when(incidents.record(any())).thenReturn("INC1");
         IFmTaskActionService actions = mock(IFmTaskActionService.class);
-        FmTaskAssignmentListener listener = spy(new FmTaskAssignmentListener(
+        FmLeaveAssignment leave = mock(FmLeaveAssignment.class);
+        var grant = new org.qifu.fm.entity.FmWorkflowDelegation();
+        grant.setDelegateAccount("proxy");
+        grant.setDelegationId("D1");
+        when(leave.find(any(), any(), any(), any(), any())).thenAnswer(invocation ->
+                "alice".equals(invocation.getArgument(2)) ? grant : null);
+        FmTaskAssignmentListener listener = new FmTaskAssignmentListener(
                 rules, policies, resolver, mock(IFmRuntimeAuditLogicService.class),
                 incidents, mock(FmNotificationPublisher.class),
-                actions, new ObjectMapper()));
-        doNothing().when(listener).notify(any());
+                actions, leave, new ObjectMapper());
 
         FmProcessDefLogicServiceImpl publisher = new FmProcessDefLogicServiceImpl(
                 null, null, null, null, null, policies, null, null, null, null,
@@ -132,6 +135,7 @@ class FmMultiInstanceIncidentEngineTest {
             var approvalTasks = engine.getTaskService().createTaskQuery()
                     .processInstanceId(instance.getId()).list();
             assertEquals(initialTaskCount, approvalTasks.size());
+            assertEquals(1, approvalTasks.stream().filter(t -> "proxy".equals(t.getAssignee())).count());
             approvalTasks.forEach(task -> {
                 assertEquals("approval", task.getTaskDefinitionKey());
                 assertNotNull(task.getId());
@@ -143,6 +147,7 @@ class FmMultiInstanceIncidentEngineTest {
                         .processInstanceId(instance.getId()).list();
                 assertEquals(1, nextTasks.size());
                 assertEquals("approval", nextTasks.getFirst().getTaskDefinitionKey());
+                assertEquals("bob", nextTasks.getFirst().getAssignee());
 
                 rule.setResolverType("APPROVAL_AUTHORITY");
                 policy.setDuplicatePolicy("SKIP_ALREADY_APPROVED");

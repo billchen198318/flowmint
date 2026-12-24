@@ -118,7 +118,7 @@ onMounted(async () => {
 <template>
   <Toolbar
     :progId="PageConstants.QueryId"
-    description="設定員工請假或暫時無法處理簽核時的代理人。可限定全部流程、特定流程或特定簽核群組，並設定明確的開始與結束時間；代理設定只影響有效期間內新解析或依流程規則允許改派的工作。"
+    description="工作委託須由本人收回核決。請假代簽會自動派送授權期間內的新待辦，由代理人直接核決。"
     createFlag="Y"
     refreshFlag="Y"
     @createMethod="router.push(PageConstants.frontendNamespace + '/create')"
@@ -168,9 +168,12 @@ onMounted(async () => {
       <div class="col-md-2">
         <select v-model="store.queryParam.scopeType" class="form-select">
           <option value="">全部代理範圍</option>
-          <option value="ALL">全部流程</option>
-          <option value="PROCESS">指定流程</option>
-          <option value="APPROVAL_GROUP">指定簽核群組</option>
+          <option value="ALL">工作委託／全部流程</option>
+          <option value="LEAVE_ALL">請假代簽／全部流程</option>
+          <option value="PROCESS">工作委託／指定流程</option>
+          <option value="LEAVE_PROCESS">請假代簽／指定流程</option>
+          <option value="APPROVAL_GROUP">工作委託／指定簽核群組</option>
+          <option value="LEAVE_APPROVAL_GROUP">請假代簽／指定簽核群組</option>
         </select>
       </div>
       <div class="col-md-2">

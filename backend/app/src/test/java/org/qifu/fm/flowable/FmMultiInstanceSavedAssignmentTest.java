@@ -33,7 +33,7 @@ class FmMultiInstanceSavedAssignmentTest {
         FmTaskAssignmentListener listener = new FmTaskAssignmentListener(rules, policies,
                 resolver, mock(IFmRuntimeAuditLogicService.class), incidents,
                 mock(FmNotificationPublisher.class), mock(IFmTaskActionService.class),
-                new ObjectMapper());
+                mock(FmLeaveAssignment.class), new ObjectMapper());
         DelegateTask task = mock(DelegateTask.class);
         when(task.getTaskDefinitionKey()).thenReturn("approve");
         when(task.getProcessInstanceId()).thenReturn("PI1");

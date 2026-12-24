@@ -132,10 +132,13 @@ public class FmWorkflowDelegationLogicServiceImpl
 		tenantAccessGuard.requireAccess(delegation.getTenantId());
 		Map<String, String> labels = accountLabels(delegation.getTenantId());
 		String scopeLabel = delegation.getScopeRefId();
-		if ("ALL".equals(delegation.getScopeType())) {
+		if ("ALL".equals(baseScope(delegation.getScopeType()))) {
 			scopeLabel = "全部流程";
-		} else if ("APPROVAL_GROUP".equals(delegation.getScopeType())) {
+		} else if ("APPROVAL_GROUP".equals(baseScope(delegation.getScopeType()))) {
 			scopeLabel = groupLabel(delegation.getTenantId(), delegation.getScopeRefId());
+		}
+		if (delegation.getScopeType().startsWith("LEAVE_")) {
+			scopeLabel = "請假代簽／" + scopeLabel;
 		}
 		return new FmWorkflowDelegationView(
 				delegation.getOid(), delegation.getTenantId(), delegation.getDelegationId(),
@@ -178,10 +181,15 @@ public class FmWorkflowDelegationLogicServiceImpl
 						value.getGroupCode() + "／" + value.getGroupName())).toList());
 	}
 
+	private String baseScope(String type) {
+		return StringUtils.removeStart(type, "LEAVE_");
+	}
+
 	private void validate(FmWorkflowDelegationCommand command) throws ServiceException {
 		if (StringUtils.isAnyBlank(command.tenantId(), command.principalAccount(),
 				command.delegateAccount(), command.scopeType(), command.reason())
 				|| !FmCodes.DELEGATION_SCOPES.contains(command.scopeType())
+				|| (command.scopeType().startsWith("LEAVE_") && "Y".equals(command.allowRedelegate()))
 				|| !List.of("Y", "N").contains(
 						StringUtils.defaultIfBlank(command.allowRedelegate(), "N"))
 				|| !List.of("ACTIVE", "INACTIVE").contains(
@@ -197,10 +205,10 @@ public class FmWorkflowDelegationLogicServiceImpl
 				|| !accounts.containsKey(command.delegateAccount())) {
 			throw new ServiceException("被代理人或代理人未啟用，或不屬於所選 Tenant");
 		}
-		if (!"ALL".equals(command.scopeType()) && StringUtils.isBlank(command.scopeRefId())) {
+		if (!"ALL".equals(baseScope(command.scopeType())) && StringUtils.isBlank(command.scopeRefId())) {
 			throw new ServiceException("指定流程或簽核群組時必須選擇代理範圍");
 		}
-		if ("APPROVAL_GROUP".equals(command.scopeType())) {
+		if ("APPROVAL_GROUP".equals(baseScope(command.scopeType()))) {
 			groupLabel(command.tenantId(), command.scopeRefId());
 		}
 	}
@@ -213,7 +221,7 @@ public class FmWorkflowDelegationLogicServiceImpl
 		if (delegationMapper.lockTenantForWrite(command.tenantId()) == null) {
 			throw new ServiceException("Tenant 不存在");
 		}
-		String scopeRefId = "ALL".equals(command.scopeType()) ? null : command.scopeRefId();
+		String scopeRefId = "ALL".equals(baseScope(command.scopeType())) ? null : command.scopeRefId();
 		if (!delegationMapper.selectOverlappingActiveForUpdate(command.tenantId(),
 				command.principalAccount(), command.scopeType(), scopeRefId,
 				command.effectiveFrom(), command.effectiveTo(), excludedOid).isEmpty()) {
@@ -273,7 +281,7 @@ public class FmWorkflowDelegationLogicServiceImpl
 			FmWorkflowDelegationCommand command) {
 		delegation.setDelegateAccount(command.delegateAccount());
 		delegation.setScopeType(command.scopeType());
-		delegation.setScopeRefId("ALL".equals(command.scopeType()) ? null : command.scopeRefId());
+		delegation.setScopeRefId("ALL".equals(baseScope(command.scopeType())) ? null : command.scopeRefId());
 		delegation.setAllowRedelegate(StringUtils.defaultIfBlank(command.allowRedelegate(), "N"));
 		delegation.setStatus(StringUtils.defaultIfBlank(command.status(), "ACTIVE"));
 		delegation.setEffectiveFrom(command.effectiveFrom());

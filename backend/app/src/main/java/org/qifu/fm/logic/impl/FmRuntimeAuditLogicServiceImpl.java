@@ -276,7 +276,7 @@ public class FmRuntimeAuditLogicServiceImpl implements IFmRuntimeAuditLogicServi
 		detail.setAssignmentSnapshotId(snapshotId);
 		detail.setResultSeq(resultSeq);
 		detail.setResultType(command.resultType());
-		detail.setResultAccount(candidate.account());
+		detail.setResultAccount(command.leaveAssignees().getOrDefault(candidate.account(), candidate.account()));
 		detail.setPrincipalAccount(candidate.account());
 		detail.setOrgUnitId(assignment == null ? null : assignment.getOrgUnitId());
 		detail.setOrgUnitName(orgUnit == null ? null : orgUnit.getUnitName());
