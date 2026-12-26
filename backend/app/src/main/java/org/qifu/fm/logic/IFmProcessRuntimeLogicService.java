@@ -31,5 +31,5 @@ public interface IFmProcessRuntimeLogicService {
 			throws ServiceException;
 
 	DefaultResult<FmProcessSubmitView> submitAs(FmProcessSubmitCommand command,
-			String starterAccount) throws ServiceException;
+			String initiatorAccount) throws ServiceException;
 }

@@ -45,7 +45,7 @@ public class FmAiContextBuilder {
 		process.put("documentNumber", safe(detail.task().documentNumber(), 200));
 		process.put("currentTask", safe(detail.task().taskName(), 300));
 		ObjectNode applicant = context.putObject("applicant");
-		applicant.put("account", safe(detail.task().applicantAccount(), 100));
+		applicant.put("account", safe(detail.task().ownerAccount(), 100));
 		ArrayNode form = context.putArray("form");
 		JsonNode schema = parseSchema(detail.schemaContent());
 		collectComponents(schema.path("components"), detail.formData(), form, "");

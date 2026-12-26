@@ -8,8 +8,8 @@ public class FmUserProcessHistoryRow {
     private String documentNumber;
     private String processName;
     private String formName;
-    private String applicantAccount;
-    private String starterAccount;
+    private String ownerAccount;
+    private String initiatorAccount;
     private Boolean applicant;
     private Boolean starter;
     private Boolean approver;
@@ -30,10 +30,10 @@ public class FmUserProcessHistoryRow {
     public void setProcessName(String value) { this.processName = value; }
     public String getFormName() { return formName; }
     public void setFormName(String value) { this.formName = value; }
-    public String getApplicantAccount() { return applicantAccount; }
-    public void setApplicantAccount(String value) { this.applicantAccount = value; }
-    public String getStarterAccount() { return starterAccount; }
-    public void setStarterAccount(String value) { this.starterAccount = value; }
+    public String getOwnerAccount() { return ownerAccount; }
+    public void setOwnerAccount(String value) { this.ownerAccount = value; }
+    public String getInitiatorAccount() { return initiatorAccount; }
+    public void setInitiatorAccount(String value) { this.initiatorAccount = value; }
     public Boolean getApplicant() { return applicant; }
     public void setApplicant(Boolean value) { this.applicant = value; }
     public Boolean getStarter() { return starter; }

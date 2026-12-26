@@ -68,7 +68,7 @@ class FmExternalSubmitTransactionTest {
         service.submit(OffsetDateTime.now(), input, "key");
         var command = ArgumentCaptor.forClass(FmProcessSubmitCommand.class);
         verify(runtime).submitAs(command.capture(), eq("starter"));
-        assertEquals("starter", command.getValue().applicantAccount());
+        assertEquals("starter", command.getValue().ownerAccount());
         var ledger = ArgumentCaptor.forClass(FmApiRequest.class);
         verify(requests).insert(ledger.capture());
         assertEquals("starter", ledger.getValue().getApplicantAccount());

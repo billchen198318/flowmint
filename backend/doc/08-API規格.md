@@ -125,10 +125,23 @@ POST   /api/fm/requests/mine/cancel
 後端會拒絕該請求，使用者須重新載入起單頁並檢視新版流程。
 
 - `start/tenants` 依 Security Context 回傳登入者有效且啟用的 Tenant membership，不接受帳號參數。
-- `start/catalog` 以 `X-FlowMint-Tenant` header 與 body 的 `applicantAccount`，回傳同時通過 Tenant membership、在職、代起單、起單政策、已發布版本及表單綁定檢查的流程。
+- NEW-036 統一內部流程帳號。追蹤、個人流程歷史與監控使用 `ownerAccount`（表單擁有人）及 `initiatorAccount`（實際發起人）。待辦、起單載入結果中的申請人使用 `ownerAccount`。前端與後端須同步部署，舊版回應欄位不再提供。
+- 起單目錄、載入及送出請求的頂層欄位改為 `ownerAccount`，仍接受舊名 `applicantAccount`。請只傳其中一個。實際發起人由後端依登入身分判定。表單內容的 `applicantAccount`、Groovy、流程變數、既有稽核資料與外部 API 契約不變。
+- `start/catalog` 以 `X-FlowMint-Tenant` header 與 body 的 `ownerAccount`，回傳同時通過 Tenant membership、在職、代起單、起單政策、已發布版本及表單綁定檢查的流程。
 - `start/catalog`、`start/load` 與 `submit` 必須以 `X-FlowMint-Tenant` header 指定 Tenant，body 不接受 `tenantId`。
 - `submit` 必須提供 `Idempotency-Key` header；相同 key 與相同內容重送時回傳原流程結果，相同 key 夾帶不同內容時拒絕。
-- 發起人一律由 Security Context 取得；body 只能指定申請人，並仍須通過代起單授權。
+- 內部 `submit` 的實際發單人由 Security Context 取得。登入者 `abc` 代 `xxx` 發單時，請求只指定申請人，後端會檢查代起單授權。以下只列身分相關欄位，省略其他必填參數。
+
+  ```json
+  {
+    "ownerAccount": "xxx",
+    "formData": {
+      "applicantAccount": "xxx"
+    }
+  }
+  ```
+
+  頂層 `ownerAccount` 必填，舊版頂層別名與新名稱擇一使用。巢狀的 `formData.applicantAccount` 是表單系統欄位，可以和頂層 `ownerAccount` 同時出現，非空白時必須一致。單獨傳巢狀欄位不能取代頂層參數。申請追蹤回傳 `ownerAccount = xxx`、`initiatorAccount = abc`。詳見[表單取值順序](04-流程與表單規格.md#request-accounts)。
 - 未提供流程實例刪除 API。
 - `tasks/inbox` 只回傳登入者為 assignee 或 candidate 的有效待辦；Tenant 與登入帳號不可由 body 覆寫。
 - `tasks/load` 回傳唯讀 Form.io 表單、送單資料、節點政策、合法退回目標及歷次稽核動作，並重新檢查 Task 權限。

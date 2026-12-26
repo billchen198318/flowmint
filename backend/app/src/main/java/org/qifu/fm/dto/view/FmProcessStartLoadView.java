@@ -7,6 +7,6 @@ public record FmProcessStartLoadView(
 		Integer processVersionNo,
 		String processKey,
 		String processName,
-		String applicantAccount,
+		String ownerAccount,
 		List<FmProcessStartFormView> forms) {
 }

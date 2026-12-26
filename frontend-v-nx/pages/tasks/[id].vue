@@ -552,7 +552,7 @@ onBeforeUnmount(() => void destroyForm());
             <div>
               <div class="text-primary small fw-semibold mb-1">{{ detail.task.processName }}</div>
               <h2 class="h4 mb-2">{{ detail.task.taskName }}</h2>
-              <div class="text-muted">申請人：{{ detail.task.applicantAccount }}</div>
+              <div class="text-muted">申請人：{{ detail.task.ownerAccount }}</div>
             </div>
             <div class="text-end small text-muted">
               <div>{{ detail.task.documentNumber ? '單據編號' : '流程識別碼' }}</div>

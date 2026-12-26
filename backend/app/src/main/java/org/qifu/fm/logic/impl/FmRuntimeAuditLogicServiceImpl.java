@@ -115,7 +115,7 @@ public class FmRuntimeAuditLogicServiceImpl implements IFmRuntimeAuditLogicServi
 			String processInstanceId,
 			FmFormData formData,
 			String actorAccount,
-			String applicantAccount,
+			String ownerAccount,
 			Date now) {
 		FmFormSnapshot snapshot = new FmFormSnapshot();
 		snapshot.setTenantId(tenantId);
@@ -139,7 +139,7 @@ public class FmRuntimeAuditLogicServiceImpl implements IFmRuntimeAuditLogicServi
 		action.setActionType(FmTaskActionType.SUBMIT.name());
 		action.setOutcome("SUBMITTED");
 		action.setActorAccount(actorAccount);
-		action.setPrincipalAccount(applicantAccount);
+		action.setPrincipalAccount(ownerAccount);
 		action.setFormSnapshotId(snapshot.getFormSnapshotId());
 		action.setAssignmentSnapshotId(
 				assignmentSnapshotService.firstAssignmentSnapshotId(
@@ -276,7 +276,7 @@ public class FmRuntimeAuditLogicServiceImpl implements IFmRuntimeAuditLogicServi
 		detail.setAssignmentSnapshotId(snapshotId);
 		detail.setResultSeq(resultSeq);
 		detail.setResultType(command.resultType());
-		detail.setResultAccount(candidate.account());
+		detail.setResultAccount(command.leaveAssignees().getOrDefault(candidate.account(), candidate.account()));
 		detail.setPrincipalAccount(candidate.account());
 		detail.setOrgUnitId(assignment == null ? null : assignment.getOrgUnitId());
 		detail.setOrgUnitName(orgUnit == null ? null : orgUnit.getUnitName());

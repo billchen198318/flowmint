@@ -3,16 +3,14 @@ package org.qifu.fm.flowable;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
 
-import org.flowable.common.engine.impl.el.DefaultExpressionManager;
+import org.flowable.engine.impl.el.ProcessExpressionManager;
 import org.flowable.engine.ProcessEngineConfiguration;
 import org.flowable.engine.impl.cfg.ProcessEngineConfigurationImpl;
 import org.junit.jupiter.api.Test;
@@ -57,11 +55,17 @@ class FmMultiInstanceIncidentEngineTest {
         when(rules.findByVersion("T1", "P1", 1)).thenReturn(List.of());
         when(incidents.record(any())).thenReturn("INC1");
         IFmTaskActionService actions = mock(IFmTaskActionService.class);
-        FmTaskAssignmentListener listener = spy(new FmTaskAssignmentListener(
+        FmLeaveAssignment leave = mock(FmLeaveAssignment.class);
+        var grant = new org.qifu.fm.entity.FmWorkflowDelegation();
+        grant.setProhibitSelfApproval("N");
+        grant.setDelegateAccount("proxy");
+        grant.setDelegationId("D1");
+        when(leave.find(any(), any(), any(), any(), any())).thenAnswer(invocation ->
+                "alice".equals(invocation.getArgument(2)) ? grant : null);
+        FmTaskAssignmentListener listener = new FmTaskAssignmentListener(
                 rules, policies, resolver, mock(IFmRuntimeAuditLogicService.class),
                 incidents, mock(FmNotificationPublisher.class),
-                actions, new ObjectMapper()));
-        doNothing().when(listener).notify(any());
+                actions, leave, new ObjectMapper());
 
         FmProcessDefLogicServiceImpl publisher = new FmProcessDefLogicServiceImpl(
                 null, null, null, null, null, policies, null, null, null, null,
@@ -94,7 +98,7 @@ class FmMultiInstanceIncidentEngineTest {
                         + ";DB_CLOSE_DELAY=-1")
                 .setDatabaseSchemaUpdate("true")
                 .setAsyncExecutorActivate(false);
-        configuration.setExpressionManager(new DefaultExpressionManager(Map.of(
+        configuration.setExpressionManager(new ProcessExpressionManager(Map.of(
                 "fmTaskAssignmentListener", listener,
                 "fmMultiInstancePreflightDelegate", new FmMultiInstancePreflightDelegate(listener),
                 "fmMultiInstanceIncidentListener", new FmMultiInstanceIncidentListener(
@@ -132,6 +136,7 @@ class FmMultiInstanceIncidentEngineTest {
             var approvalTasks = engine.getTaskService().createTaskQuery()
                     .processInstanceId(instance.getId()).list();
             assertEquals(initialTaskCount, approvalTasks.size());
+            assertEquals(1, approvalTasks.stream().filter(t -> "proxy".equals(t.getAssignee())).count());
             approvalTasks.forEach(task -> {
                 assertEquals("approval", task.getTaskDefinitionKey());
                 assertNotNull(task.getId());
@@ -143,6 +148,7 @@ class FmMultiInstanceIncidentEngineTest {
                         .processInstanceId(instance.getId()).list();
                 assertEquals(1, nextTasks.size());
                 assertEquals("approval", nextTasks.getFirst().getTaskDefinitionKey());
+                assertEquals("bob", nextTasks.getFirst().getAssignee());
 
                 rule.setResolverType("APPROVAL_AUTHORITY");
                 policy.setDuplicatePolicy("SKIP_ALREADY_APPROVED");
@@ -157,6 +163,41 @@ class FmMultiInstanceIncidentEngineTest {
                 alice.setActionType("APPROVE");
                 alice.setActorAccount("alice");
                 alice.setOutcome("APPROVED");
+                history.setValue(List.of(alice));
+                var delegated = new FmTaskAction();
+                delegated.setActorAccount("proxy");
+                delegated.setActionType("APPROVE");
+                delegated.setOutcome("APPROVED");
+                delegated.setTaskActionId("delegated");
+                when(actions.approvedLeavePrincipals(any(), any(), any())).thenReturn(List.of("alice"));
+                history.setValue(List.of(delegated));
+                var delegatedInstance = engine.getRuntimeService().startProcessInstanceByKey(
+                        "miIncidentTest", variables);
+                assertEquals("bob", engine.getTaskService().createTaskQuery()
+                        .processInstanceId(delegatedInstance.getId()).singleResult().getAssignee());
+
+                String legacy = version.getBpmnXml().replace("miIncidentTest", "legacy")
+                        .replace("targetNamespace=", "xmlns:flowable=\"http://flowable.org/bpmn\" targetNamespace=")
+                        .replace("name=\"Approval\" />", """
+                                name="Approval">
+                                  <extensionElements>
+                                    <flowable:taskListener event="create" delegateExpression="${fmTaskAssignmentListener}"/>
+                                  </extensionElements>
+                                  <multiInstanceLoopCharacteristics isSequential="true"
+                                    flowable:collection="${fmTaskAssignmentListener.multiInstanceAccounts(execution, 'approval')}"
+                                    flowable:elementVariable="flowmintAssignee"/>
+                                </userTask>
+                                """);
+                engine.getRepositoryService().createDeployment().addString("legacy.bpmn20.xml", legacy).deploy();
+                history.setValue(List.of());
+                var old = engine.getRuntimeService().startProcessInstanceByKey("legacy", variables);
+                var first = engine.getTaskService().createTaskQuery().processInstanceId(old.getId()).singleResult();
+                assertEquals("proxy", first.getAssignee());
+                history.setValue(List.of(delegated));
+                engine.getTaskService().complete(first.getId());
+                assertEquals("bob", engine.getTaskService().createTaskQuery()
+                        .processInstanceId(old.getId()).singleResult().getAssignee());
+
                 history.setValue(List.of(alice));
                 var partial = engine.getRuntimeService().startProcessInstanceByKey(
                         "miIncidentTest", variables);

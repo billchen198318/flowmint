@@ -347,8 +347,8 @@
       pi.DOCUMENT_NUMBER AS documentNumber,
       pd.PROCESS_NAME AS processName,
       fdef.FORM_NAME AS formName,
-      fd.OWNER_ACCOUNT AS applicantAccount,
-      pi.INITIATOR_ACCOUNT AS starterAccount,
+      fd.OWNER_ACCOUNT AS ownerAccount,
+      pi.INITIATOR_ACCOUNT AS initiatorAccount,
       (fd.OWNER_ACCOUNT = #{account,jdbcType=VARCHAR}) AS applicant,
       (pi.INITIATOR_ACCOUNT = #{account,jdbcType=VARCHAR}) AS starter,
       EXISTS (

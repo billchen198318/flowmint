@@ -63,7 +63,7 @@ const loadWorkspace = async () => {
       runtimePost("/tasks/inbox", {}, headers),
       runtimePost("/mine", {}, headers),
       notificationPost("/inbox"),
-      runtimePost("/start/catalog", { applicantAccount: baseStore.userId }, headers),
+      runtimePost("/start/catalog", { ownerAccount: baseStore.userId }, headers),
     ]);
     if (requestId !== workspaceRequestId || tenantId.value !== selectedTenantId) return;
     if (ok(inboxResponse)) inbox.value = inboxResponse.value || [];
@@ -135,7 +135,7 @@ onMounted(loadTenants);
           <div class="card-header workspace-card-header"><strong>我的待辦</strong><span class="count-pill">{{ inbox.length }}</span></div>
           <div v-if="inbox.length" class="list-group list-group-flush">
             <NuxtLink v-for="task in inbox.slice(0, 8)" :key="task.taskId" :to="{ path: `/tasks/${task.taskId}`, query: { tenant: tenantId } }" class="list-group-item list-group-item-action workspace-list-item">
-              <span class="list-icon tone-primary"><i class="bi bi-person-check"></i></span><span class="flex-grow-1 min-width-0"><strong class="d-block text-truncate">{{ task.processName }} · {{ task.taskName }}</strong><small class="text-secondary">{{ task.documentNumber || task.businessKey }} · {{ task.applicantAccount }}</small></span><small class="text-secondary d-none d-md-block">{{ formatDate(task.createdDate) }}</small>
+              <span class="list-icon tone-primary"><i class="bi bi-person-check"></i></span><span class="flex-grow-1 min-width-0"><strong class="d-block text-truncate">{{ task.processName }} · {{ task.taskName }}</strong><small class="text-secondary">{{ task.documentNumber || task.businessKey }} · {{ task.ownerAccount }}</small></span><small class="text-secondary d-none d-md-block">{{ formatDate(task.createdDate) }}</small>
             </NuxtLink>
           </div>
           <div v-else class="empty-state"><i class="bi bi-check2-circle"></i><strong>待辦已清空</strong><span>目前沒有需要你處理的工作。</span></div>

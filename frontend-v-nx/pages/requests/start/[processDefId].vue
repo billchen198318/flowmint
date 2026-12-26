@@ -15,7 +15,7 @@ const baseStore = useBaseStore();
 const startData = ref<any>(null);
 const selectedForm = ref<any>(null);
 const tenantId = ref("");
-const applicantAccount = ref(baseStore.userId);
+const ownerAccount = ref(baseStore.userId);
 const processDefId = ref("");
 const loading = ref(false);
 const loadError = ref("");
@@ -44,7 +44,7 @@ const {
 });
 runtimeFormApi = useRuntimeForm({
   tenantId,
-  applicantAccount,
+  ownerAccount,
   selectedForm,
   prepareAttachments: prepareAttachmentFields,
   refreshAttachmentFields,
@@ -69,7 +69,7 @@ const { submitting, submit } = useRuntimeSubmit({
   tenantId,
   processDefId,
   processVersionNo: computed(() => startData.value?.processVersionNo ?? null),
-  applicantAccount,
+  ownerAccount,
   selectedForm,
   idempotencyKey,
   uploadSessionId,
@@ -110,7 +110,7 @@ const loadStart = async () => {
       "/start/load",
       {
         processDefId: processDefId.value,
-        applicantAccount: applicantAccount.value.trim(),
+        ownerAccount: ownerAccount.value.trim(),
       },
       tenantHeaders(),
     );
@@ -131,7 +131,7 @@ watch(selectedForm, renderForm);
 onMounted(async () => {
   window.addEventListener("beforeunload", beforeUnload);
   tenantId.value = String(route.query.tenant || "");
-  applicantAccount.value = String(route.query.applicant || baseStore.userId).trim();
+  ownerAccount.value = String(route.query.applicant || baseStore.userId).trim();
   processDefId.value = String(route.params.processDefId || "");
   if (!tenantId.value || !processDefId.value) {
     toast.warning("發起資訊不完整，請重新選擇申請流程");
@@ -163,7 +163,7 @@ onBeforeRouteLeave(() => {
       <div>
         <div class="eyebrow">NEW REQUEST</div>
         <h1 class="h3 mb-2">{{ startData?.processName || '載入申請表單' }}</h1>
-        <p class="mb-0 text-secondary">公司：{{ tenantId }} · 申請人：{{ applicantAccount }}</p>
+        <p class="mb-0 text-secondary">公司：{{ tenantId }} · 申請人：{{ ownerAccount }}</p>
       </div>
       <NuxtLink :to="{ path: '/requests/start', query: { tenant: tenantId } }" class="btn btn-outline-secondary">
         <i class="bi bi-arrow-left me-1"></i>重新選擇

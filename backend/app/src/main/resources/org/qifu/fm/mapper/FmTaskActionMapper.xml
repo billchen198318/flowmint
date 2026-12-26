@@ -372,5 +372,21 @@
     WHERE OID = #{oid,jdbcType=CHAR}
   </delete>
 
+  <select id="approvedLeavePrincipals" resultType="java.lang.String">
+    SELECT DISTINCT d.PRINCIPAL_ACCOUNT
+      FROM <include refid="org.qifu.core.mapper.DB1Config.schema"/>fm_task_action a
+      JOIN <include refid="org.qifu.core.mapper.DB1Config.schema"/>fm_task_assignment_snapshot s
+        ON s.TENANT_ID = a.TENANT_ID AND s.PROCESS_INSTANCE_ID = a.PROCESS_INSTANCE_ID
+       AND s.TASK_ID = a.TASK_ID AND s.ASSIGNMENT_SNAPSHOT_ID = a.ASSIGNMENT_SNAPSHOT_ID
+      JOIN <include refid="org.qifu.core.mapper.DB1Config.schema"/>fm_task_assignment_snapshot_dtl d
+        ON d.TENANT_ID = s.TENANT_ID AND d.ASSIGNMENT_SNAPSHOT_ID = s.ASSIGNMENT_SNAPSHOT_ID
+       AND d.RESULT_ACCOUNT = a.ACTOR_ACCOUNT AND d.PRINCIPAL_ACCOUNT != d.RESULT_ACCOUNT
+     WHERE a.TENANT_ID = #{tenantId} AND a.PROCESS_INSTANCE_ID = #{instanceId}
+       AND a.ACTION_TYPE = 'APPROVE' AND a.OUTCOME = 'APPROVED'
+       AND JSON_VALUE(IF(JSON_VALID(s.RESOLUTION_CONTEXT), s.RESOLUTION_CONTEXT, '{}'),
+                      CONCAT('$.leaveAssignees.', JSON_QUOTE(d.PRINCIPAL_ACCOUNT))) = a.ACTOR_ACCOUNT
+       AND a.TASK_ACTION_ID IN
+       <foreach item="id" collection="actionIds" open="(" separator="," close=")">#{id}</foreach>
+  </select>
 </mapper>
 

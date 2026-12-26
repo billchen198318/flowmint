@@ -227,7 +227,7 @@ onBeforeUnmount(() => void destroyForm());
             <div>
               <div class="text-primary small fw-semibold mb-1">我的申請</div>
               <h2 class="h4 mb-2">{{ detail.request.processName }}</h2>
-              <div class="text-muted">{{ detail.request.formName }}・申請人 {{ detail.request.applicantAccount }}</div>
+              <div class="text-muted">{{ detail.request.formName }}・申請人 {{ detail.request.ownerAccount }}</div>
             </div>
             <div class="text-end">
               <span :class="['badge fs-6', detail.request.instanceStatus === 'RUNNING' ? 'text-bg-primary' : detail.request.instanceStatus === 'COMPLETED' ? 'text-bg-success' : 'text-bg-secondary']">
@@ -327,7 +327,7 @@ onBeforeUnmount(() => void destroyForm());
             </div>
           </div>
           <div
-            v-if="detail.request.instanceStatus === 'RUNNING' && detail.request.applicantAccount === baseStore.userId"
+            v-if="detail.request.instanceStatus === 'RUNNING' && detail.request.ownerAccount === baseStore.userId"
             class="card border-danger-subtle shadow-sm mb-4"
           >
             <div class="card-header bg-white py-3"><strong>撤回申請</strong></div>
@@ -356,7 +356,7 @@ onBeforeUnmount(() => void destroyForm());
             </div>
           </div>
           <div
-            v-if="detail.request.instanceStatus === 'RUNNING' && detail.request.initiatorAccount === baseStore.userId && detail.request.applicantAccount !== baseStore.userId"
+            v-if="detail.request.instanceStatus === 'RUNNING' && detail.request.initiatorAccount === baseStore.userId && detail.request.ownerAccount !== baseStore.userId"
             class="card border-warning-subtle shadow-sm mb-4"
           >
             <div class="card-header bg-white py-3"><strong>取消代申請流程</strong></div>

@@ -10,6 +10,7 @@ public record FmWorkflowDelegationCommand(
 		String scopeType,
 		String scopeRefId,
 		String allowRedelegate,
+		String prohibitSelfApproval,
 		String status,
 		Date effectiveFrom,
 		Date effectiveTo,

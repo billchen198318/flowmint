@@ -21,6 +21,7 @@ public class FmWorkflowDelegation implements Serializable {
 	private String scopeType;
 	private String scopeRefId;
 	private String allowRedelegate;
+	private String prohibitSelfApproval;
 	private String status;
 	private Date effectiveFrom;
 	private Date effectiveTo;
@@ -72,6 +73,12 @@ public class FmWorkflowDelegation implements Serializable {
 	}
 	public void setScopeRefId(String scopeRefId) {
 		this.scopeRefId = scopeRefId;
+	}
+	public String getProhibitSelfApproval() {
+		return prohibitSelfApproval;
+	}
+	public void setProhibitSelfApproval(String prohibitSelfApproval) {
+		this.prohibitSelfApproval = prohibitSelfApproval;
 	}
 	public String getAllowRedelegate() {
 		return allowRedelegate;

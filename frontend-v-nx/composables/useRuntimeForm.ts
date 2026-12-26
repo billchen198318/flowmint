@@ -6,7 +6,7 @@ import type { FormScriptRunner } from "@/types/formCustomJavascript";
 
 interface RuntimeFormOptions {
   tenantId: Ref<string>;
-  applicantAccount: Ref<string>;
+  ownerAccount: Ref<string>;
   selectedForm: Ref<any>;
   prepareAttachments: (schema: any) => void;
   refreshAttachmentFields: () => void;
@@ -68,7 +68,7 @@ export const useRuntimeForm = (options: RuntimeFormOptions) => {
         data: {
           ...(formInstance.submission?.data || {}),
           [FLOWMINT_SYSTEM_FIELDS.applicantAccount]:
-            options.applicantAccount.value.trim(),
+            options.ownerAccount.value.trim(),
           [FLOWMINT_SYSTEM_FIELDS.documentNumber]: "",
         },
       };

@@ -11,7 +11,7 @@ interface RuntimeSubmitOptions {
   tenantId: Ref<string>;
   processDefId: Ref<string>;
   processVersionNo: Ref<number | null>;
-  applicantAccount: Ref<string>;
+  ownerAccount: Ref<string>;
   selectedForm: Ref<any>;
   idempotencyKey: Ref<string>;
   uploadSessionId: Ref<string>;
@@ -70,11 +70,11 @@ export const useRuntimeSubmit = (options: RuntimeSubmitOptions) => {
       return;
     }
     const renderedFormData = formInstance.submission?.data || {};
-    const applicantAccount = String(
+    const ownerAccount = String(
       renderedFormData[FLOWMINT_SYSTEM_FIELDS.applicantAccount]
-        || options.applicantAccount.value,
+        || options.ownerAccount.value,
     ).trim();
-    if (!applicantAccount) {
+    if (!ownerAccount) {
       toast.warning("請選擇申請人");
       return;
     }
@@ -96,7 +96,7 @@ export const useRuntimeSubmit = (options: RuntimeSubmitOptions) => {
         processVersionNo: options.processVersionNo.value,
         formId: selectedForm.formId,
         formVersionNo: selectedForm.formVersionNo,
-        applicantAccount,
+        ownerAccount,
         formData: withoutFlowmintDisplayFields(renderedFormData),
         uploadSessionId: sessionIdForSubmit,
       },

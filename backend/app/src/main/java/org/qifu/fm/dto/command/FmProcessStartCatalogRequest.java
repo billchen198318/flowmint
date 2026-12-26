@@ -1,4 +1,7 @@
 package org.qifu.fm.dto.command;
 
-public record FmProcessStartCatalogRequest(String applicantAccount) {
+import com.fasterxml.jackson.annotation.JsonAlias;
+
+public record FmProcessStartCatalogRequest(
+        @JsonAlias("applicantAccount") String ownerAccount) {
 }

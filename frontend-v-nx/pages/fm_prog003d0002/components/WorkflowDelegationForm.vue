@@ -38,6 +38,7 @@ const newForm = () => ({
   scopeType: "ALL",
   scopeRefId: "",
   allowRedelegate: "N",
+  prohibitSelfApproval: "Y",
   status: "ACTIVE",
   effectiveFrom: toLocal(new Date().toISOString()),
   effectiveTo: "",
@@ -70,11 +71,16 @@ const changeTenant = async () => {
   await loadOptions();
 };
 const changeScope = () => {
+  if (!form.value.scopeType.startsWith("LEAVE_")) {
+    form.value.prohibitSelfApproval = "Y";
+  }
+  form.value.allowRedelegate = "N";
   form.value.scopeRefId = "";
 };
 const apply = async (value: any) => {
   form.value = {
     ...value,
+    prohibitSelfApproval: value.scopeType.startsWith("LEAVE_") ? value.prohibitSelfApproval : "Y",
     effectiveFrom: toLocal(value.effectiveFrom),
     effectiveTo: toLocal(value.effectiveTo),
   };
@@ -112,7 +118,7 @@ const validate = () => {
   if (!form.value.principalAccount) fields.principalAccount = "請選擇被代理人";
   if (!form.value.delegateAccount) fields.delegateAccount = "請選擇代理人";
   if (!form.value.scopeType) fields.scopeType = "請選擇代理範圍";
-  if (form.value.scopeType !== "ALL" && !form.value.scopeRefId) {
+  if (!["ALL", "LEAVE_ALL"].includes(form.value.scopeType) && !form.value.scopeRefId) {
     fields.scopeRefId = "請指定代理範圍";
   }
   if (!form.value.effectiveFrom) fields.effectiveFrom = "請輸入開始時間";
@@ -134,10 +140,14 @@ const validate = () => {
 };
 const save = async () => {
   if (!validate()) return;
+  const leave = form.value.scopeType.startsWith("LEAVE_");
+  if (leave && form.value.prohibitSelfApproval === "N" &&
+      !window.confirm("若節點允許自簽，代理人可核決本人申請的表單。已確認代理範圍並繼續儲存？")) return;
   showLoading();
   try {
     const payload = {
       ...form.value,
+      prohibitSelfApproval: leave ? form.value.prohibitSelfApproval : "N",
       effectiveFrom: new Date(form.value.effectiveFrom).toISOString(),
       effectiveTo: new Date(form.value.effectiveTo).toISOString(),
     };
@@ -203,7 +213,7 @@ onMounted(async () => {
   <div class="card">
     <div class="card-body">
       <div class="alert alert-info">
-        全部流程適用於期間內所有簽核；指定流程只代理輸入的流程識別碼；指定簽核群組只代理該群組相關工作。允許再次轉代理可能延長代理鏈，非必要請維持「否」。
+        工作委託由代理人回覆後交還本人。請假代簽會將期間內符合範圍的新待辦直接派給代理人，沿用原簽核人的層級及額度。既有待辦不變，到期後已派出的待辦仍由代理人處理。
       </div>
       <div class="row g-3">
         <div class="col-md-4">
@@ -282,12 +292,15 @@ onMounted(async () => {
             class="form-select"
             @change="changeScope"
           >
-            <option value="ALL">全部流程</option>
-            <option value="PROCESS">指定流程</option>
-            <option value="APPROVAL_GROUP">指定簽核群組</option>
+            <option value="ALL">工作委託／全部流程</option>
+            <option value="LEAVE_ALL">請假代簽／全部流程</option>
+            <option value="PROCESS">工作委託／指定流程</option>
+            <option value="LEAVE_PROCESS">請假代簽／指定流程</option>
+            <option value="APPROVAL_GROUP">工作委託／指定簽核群組</option>
+            <option value="LEAVE_APPROVAL_GROUP">請假代簽／指定簽核群組</option>
           </select>
         </div>
-        <div v-if="form.scopeType === 'PROCESS'" class="col-md-5">
+        <div v-if="['PROCESS', 'LEAVE_PROCESS'].includes(form.scopeType)" class="col-md-5">
           <label class="form-label">流程識別碼</label>
           <input
             v-model="form.scopeRefId"
@@ -300,7 +313,7 @@ onMounted(async () => {
             {{ invalidFeedback("scopeRefId", checkFields) }}
           </div>
         </div>
-        <div v-if="form.scopeType === 'APPROVAL_GROUP'" class="col-md-5">
+        <div v-if="['APPROVAL_GROUP', 'LEAVE_APPROVAL_GROUP'].includes(form.scopeType)" class="col-md-5">
           <label class="form-label">簽核群組</label>
           <select
             v-model="form.scopeRefId"
@@ -324,7 +337,7 @@ onMounted(async () => {
         </div>
         <div class="col-md-2">
           <label class="form-label">允許再次轉代理</label>
-          <select v-model="form.allowRedelegate" class="form-select">
+          <select v-model="form.allowRedelegate" :disabled="form.scopeType.startsWith('LEAVE_')" class="form-select">
             <option value="N">否</option>
             <option value="Y">是</option>
           </select>
@@ -363,6 +376,16 @@ onMounted(async () => {
           <div class="invalid-feedback">
             {{ invalidFeedback("effectiveTo", checkFields) }}
           </div>
+        </div>
+        <div v-if="form.scopeType.startsWith('LEAVE_')" class="col-12">
+          <div class="form-check">
+            <input id="prohibitSelfApproval" v-model="form.prohibitSelfApproval"
+              type="checkbox" class="form-check-input" true-value="Y" false-value="N" />
+            <label class="form-check-label" for="prohibitSelfApproval">
+              禁止代理人簽核本人申請的表單
+            </label>
+          </div>
+          <div class="form-text">取消勾選仍須遵守節點自簽政策。變更只影響新派送的待辦。</div>
         </div>
         <div class="col-12">
           <label class="form-label">代理原因</label>

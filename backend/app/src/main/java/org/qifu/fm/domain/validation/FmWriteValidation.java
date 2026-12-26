@@ -428,6 +428,7 @@ final class FmWriteValidation {
                 period("fm_workflow_delegation", v.getOid(), v.getEffectiveFrom(), v.getEffectiveTo(),
                         true, insert, connection);
                 code("ALLOW_REDELEGATE", v.getAllowRedelegate(), YES_NO);
+                code("PROHIBIT_SELF_APPROVAL", v.getProhibitSelfApproval(), YES_NO);
                 code("SCOPE_TYPE", v.getScopeType(), FmCodes.DELEGATION_SCOPES);
                 code("STATUS", v.getStatus(), ACTIVE);
             }

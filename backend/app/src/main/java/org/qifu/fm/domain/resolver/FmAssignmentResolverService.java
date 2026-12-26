@@ -946,6 +946,11 @@ public class FmAssignmentResolverService implements IFmAssignmentResolverService
         return result(rule, "RESOLVED", message, List.of(candidate));
     }
 
+    @Override
+    public boolean isActiveEmployee(String tenantId, String account) throws ServiceException {
+        return activeEmployeeByAccount(tenantId, account) != null;
+    }
+
     private FmEmployee activeEmployeeByAccount(String tenantId, String account)
             throws ServiceException {
         Map<String, Object> parameters = activeParameters(tenantId);

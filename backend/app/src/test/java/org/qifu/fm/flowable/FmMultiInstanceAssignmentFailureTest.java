@@ -35,7 +35,7 @@ class FmMultiInstanceAssignmentFailureTest {
                 mock(IFmAssignmentResolverService.class),
                 mock(IFmRuntimeAuditLogicService.class), incidents,
                 mock(FmNotificationPublisher.class), mock(IFmTaskActionService.class),
-                new ObjectMapper());
+                mock(FmLeaveAssignment.class), new ObjectMapper());
         DelegateExecution execution = mock(DelegateExecution.class);
         when(execution.getVariable(FmTaskAssignmentListener.VARIABLE_TENANT_ID))
                 .thenReturn("T1");

@@ -10,7 +10,7 @@ public record FmTaskInboxView(
         String businessKey,
         String documentNumber,
         String processName,
-        String applicantAccount,
+        String ownerAccount,
         Date createdDate,
         Date dueDate,
         boolean parallelAddSignTask) {

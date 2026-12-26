@@ -429,7 +429,7 @@ public class FmProcessRuntimeController extends CoreApiSupport {
 			}
 			setDefaultResponseJsonResult(runtimeLogicService.catalog(
 					new FmProcessStartCatalogCommand(
-							tenantId, request.applicantAccount())), result);
+							tenantId, request.ownerAccount())), result);
 		} catch (Exception exception) {
 			exceptionResult(result, exception);
 		}
@@ -450,7 +450,7 @@ public class FmProcessRuntimeController extends CoreApiSupport {
 					new FmProcessStartLoadCommand(
 							tenantId,
 							request.processDefId(),
-							request.applicantAccount())), result);
+							request.ownerAccount())), result);
 		} catch (Exception exception) {
 			exceptionResult(result, exception);
 		}
@@ -475,7 +475,7 @@ public class FmProcessRuntimeController extends CoreApiSupport {
 							request.formId(),
 							request.formVersionNo(),
 							idempotencyKey,
-							request.applicantAccount(),
+							request.ownerAccount(),
 							request.formData(),
 							request.uploadSessionId(),
 							request.processVersionNo())), result);
