@@ -12,7 +12,7 @@ const {
   tenants,
   tenantId,
   applicants,
-  applicantAccount,
+  ownerAccount,
   processes,
   loading,
   errorMessage,
@@ -46,11 +46,11 @@ const visibleCategories = computed(() => selectedCategory.value === "ALL"
   : categories.value.filter((category) => category.code === selectedCategory.value));
 const processLink = (processDefId: string) => ({
   path: `/requests/start/${encodeURIComponent(processDefId)}`,
-  query: { tenant: tenantId.value, applicant: applicantAccount.value.trim() },
+  query: { tenant: tenantId.value, applicant: ownerAccount.value.trim() },
 });
 const initializeCatalog = () => initialize(
   String(route.query.tenant || tenantId.value),
-  String(route.query.applicant || applicantAccount.value || baseStore.userId),
+  String(route.query.applicant || ownerAccount.value || baseStore.userId),
 );
 
 watch(processes, () => {
@@ -68,7 +68,7 @@ onMounted(initializeCatalog);
         <label class="form-label small" for="start-tenant">公司</label>
         <select id="start-tenant" v-model="tenantId" class="form-select"><option v-for="tenant in tenants" :key="tenant.tenantId" :value="tenant.tenantId">{{ tenant.tenantName }}（{{ tenant.tenantCode }}）</option></select>
         <label class="form-label small mt-3" for="start-applicant">申請人</label>
-        <select id="start-applicant" v-model="applicantAccount" class="form-select" @change="loadCatalog">
+        <select id="start-applicant" v-model="ownerAccount" class="form-select" @change="loadCatalog">
           <option v-for="applicant in applicants" :key="applicant.account" :value="applicant.account">
             {{ applicant.displayName }}（{{ applicant.account }}）{{ applicant.primaryOrgUnitName ? ` · ${applicant.primaryOrgUnitName}` : '' }}{{ applicant.self ? ' · 本人' : ' · 代理' }}
           </option>

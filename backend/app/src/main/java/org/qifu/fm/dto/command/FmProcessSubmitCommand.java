@@ -8,7 +8,7 @@ public record FmProcessSubmitCommand(
         String formId,
         Integer formVersionNo,
         String idempotencyKey,
-        String applicantAccount,
+        String ownerAccount,
         Map<String, Object> formData,
         String uploadSessionId,
         Integer processVersionNo) {

@@ -26,6 +26,7 @@ import org.qifu.fm.entity.FmEmployee;
 import org.qifu.fm.entity.FmTenantAccount;
 import org.qifu.fm.entity.FmWorkflowDelegation;
 import org.qifu.fm.logic.IFmWorkflowDelegationLogicService;
+import org.qifu.core.util.UserUtils;
 import org.qifu.fm.mapper.FmWorkflowDelegationMapper;
 import org.qifu.fm.service.IFmApprovalGroupService;
 import org.qifu.fm.service.IFmEmployeeService;
@@ -82,6 +83,9 @@ public class FmWorkflowDelegationLogicServiceImpl
 		delegation.setPrincipalAccount(command.principalAccount());
 		apply(delegation, command);
 		delegationService.insert(delegation);
+		if (delegation.getScopeType().startsWith("LEAVE_")) {
+			delegationMapper.logSelfApproval(delegation, null, UserUtils.getCurrentUser().getUserId());
+		}
 		return load(delegation.getOid(), BaseSystemMessage.insertSuccess());
 	}
 
@@ -106,12 +110,17 @@ public class FmWorkflowDelegationLogicServiceImpl
 		FmWorkflowDelegationCommand normalized = new FmWorkflowDelegationCommand(
 				command.oid(), delegation.getTenantId(), delegation.getPrincipalAccount(),
 				command.delegateAccount(), command.scopeType(), command.scopeRefId(),
-				command.allowRedelegate(), command.status(), command.effectiveFrom(),
+				command.allowRedelegate(), command.prohibitSelfApproval(), command.status(), command.effectiveFrom(),
 				command.effectiveTo(), command.reason());
 		validate(normalized);
 		validateOverlap(normalized, delegation.getOid());
+		delegation = lockedGrant(delegation);
+		String previous = delegation.getProhibitSelfApproval();
 		apply(delegation, normalized);
 		delegationService.update(delegation);
+		if (!delegation.getProhibitSelfApproval().equals(previous)) {
+			delegationMapper.logSelfApproval(delegation, previous, UserUtils.getCurrentUser().getUserId());
+		}
 		return load(delegation.getOid(), BaseSystemMessage.updateSuccess());
 	}
 
@@ -121,6 +130,7 @@ public class FmWorkflowDelegationLogicServiceImpl
 		FmWorkflowDelegation delegation = delegationService.selectByPrimaryKey(oid)
 				.getValueEmptyThrowMessage();
 		tenantAccessGuard.requireAccess(delegation.getTenantId());
+		delegation = lockedGrant(delegation);
 		delegation.setStatus("INACTIVE");
 		delegationService.update(delegation);
 		return load(oid, BaseSystemMessage.updateSuccess());
@@ -145,7 +155,7 @@ public class FmWorkflowDelegationLogicServiceImpl
 				delegation.getPrincipalAccount(), labels.get(delegation.getPrincipalAccount()),
 				delegation.getDelegateAccount(), labels.get(delegation.getDelegateAccount()),
 				delegation.getScopeType(), delegation.getScopeRefId(), scopeLabel,
-				delegation.getAllowRedelegate(), delegation.getStatus(),
+				delegation.getAllowRedelegate(), delegation.getProhibitSelfApproval(), delegation.getStatus(),
 				delegation.getEffectiveFrom(), delegation.getEffectiveTo(), delegation.getReason());
 	}
 
@@ -277,8 +287,33 @@ public class FmWorkflowDelegationLogicServiceImpl
 		return group.getGroupCode() + "／" + group.getGroupName();
 	}
 
+	private FmWorkflowDelegation lockedGrant(FmWorkflowDelegation grant) throws ServiceException {
+		FmWorkflowDelegation current = delegationMapper.lockDelegation(grant.getTenantId(), grant.getOid());
+		if (current == null) {
+			throw new ServiceException("代理授權已不存在");
+		}
+		return current;
+	}
+
+	static String selfApprovalFlag(FmWorkflowDelegation existing, String scope, String requested)
+			throws ServiceException {
+		if (requested != null && !"Y".equals(requested) && !"N".equals(requested)) {
+			throw new ServiceException("禁止代理自簽僅接受 Y 或 N");
+		}
+		if (!scope.startsWith("LEAVE_")) {
+			return "N";
+		}
+		if (requested != null) {
+			return requested;
+		}
+		return existing.getScopeType() != null && existing.getScopeType().startsWith("LEAVE_")
+				? existing.getProhibitSelfApproval() : "Y";
+	}
+
 	private void apply(FmWorkflowDelegation delegation,
-			FmWorkflowDelegationCommand command) {
+			FmWorkflowDelegationCommand command) throws ServiceException {
+		delegation.setProhibitSelfApproval(selfApprovalFlag(
+				delegation, command.scopeType(), command.prohibitSelfApproval()));
 		delegation.setDelegateAccount(command.delegateAccount());
 		delegation.setScopeType(command.scopeType());
 		delegation.setScopeRefId("ALL".equals(baseScope(command.scopeType())) ? null : command.scopeRefId());

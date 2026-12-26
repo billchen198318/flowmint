@@ -11,6 +11,7 @@
     <result column="SCOPE_TYPE" jdbcType="VARCHAR" property="scopeType" />
     <result column="SCOPE_REF_ID" jdbcType="VARCHAR" property="scopeRefId" />
     <result column="ALLOW_REDELEGATE" jdbcType="CHAR" property="allowRedelegate" />
+    <result column="PROHIBIT_SELF_APPROVAL" jdbcType="CHAR" property="prohibitSelfApproval" />
     <result column="STATUS" jdbcType="VARCHAR" property="status" />
     <result column="EFFECTIVE_FROM" jdbcType="TIMESTAMP" property="effectiveFrom" />
     <result column="EFFECTIVE_TO" jdbcType="TIMESTAMP" property="effectiveTo" />
@@ -23,7 +24,7 @@
 
   <sql id="BaseColumnList">
     OID, TENANT_ID, DELEGATION_ID, PRINCIPAL_ACCOUNT, DELEGATE_ACCOUNT,
-    SCOPE_TYPE, SCOPE_REF_ID, ALLOW_REDELEGATE, STATUS, EFFECTIVE_FROM,
+    SCOPE_TYPE, SCOPE_REF_ID, ALLOW_REDELEGATE, PROHIBIT_SELF_APPROVAL, STATUS, EFFECTIVE_FROM,
     EFFECTIVE_TO, REASON, CUSERID, CDATE, UUSERID, UDATE
   </sql>
 
@@ -31,6 +32,13 @@
     SELECT <include refid="BaseColumnList" />
     FROM <include refid="org.qifu.core.mapper.DB1Config.schema"/>fm_workflow_delegation
     WHERE OID = #{oid,jdbcType=CHAR}
+  </select>
+
+  <select id="lockDelegation" resultMap="BaseResultMap">
+    SELECT <include refid="BaseColumnList" />
+    FROM <include refid="org.qifu.core.mapper.DB1Config.schema"/>fm_workflow_delegation
+    WHERE TENANT_ID = #{tenantId} AND OID = #{oid}
+    FOR UPDATE
   </select>
 
   <select id="lockTenantForWrite" resultType="java.lang.String">
@@ -134,6 +142,9 @@
       <if test="allowRedelegate != null">
         ALLOW_REDELEGATE,
       </if>
+      <if test="prohibitSelfApproval != null">
+        PROHIBIT_SELF_APPROVAL,
+      </if>
       <if test="status != null">
         STATUS,
       </if>
@@ -184,6 +195,9 @@
       <if test="allowRedelegate != null">
         #{allowRedelegate,jdbcType=CHAR},
       </if>
+      <if test="prohibitSelfApproval != null">
+        #{prohibitSelfApproval,jdbcType=CHAR},
+      </if>
       <if test="status != null">
         #{status,jdbcType=VARCHAR},
       </if>
@@ -224,6 +238,9 @@
       <if test="allowRedelegate != null">
         ALLOW_REDELEGATE = #{allowRedelegate,jdbcType=CHAR},
       </if>
+      <if test="prohibitSelfApproval != null">
+        PROHIBIT_SELF_APPROVAL = #{prohibitSelfApproval,jdbcType=CHAR},
+      </if>
       <if test="status != null">
         STATUS = #{status,jdbcType=VARCHAR},
       </if>
@@ -250,4 +267,11 @@
     DELETE FROM <include refid="org.qifu.core.mapper.DB1Config.schema"/>fm_workflow_delegation
     WHERE OID = #{oid,jdbcType=CHAR}
   </delete>
+  <insert id="logSelfApproval">
+    INSERT INTO <include refid="org.qifu.core.mapper.DB1Config.schema"/>fm_delegation_self_approval_log
+      (OID, TENANT_ID, DELEGATION_ID, OLD_VALUE, NEW_VALUE, CUSERID, CDATE)
+    VALUES
+      (UUID(), #{grant.tenantId}, #{grant.delegationId}, #{previous,jdbcType=CHAR},
+       #{grant.prohibitSelfApproval}, #{actor}, CURRENT_TIMESTAMP(3))
+  </insert>
 </mapper>

@@ -214,7 +214,7 @@ onMounted(async () => {
             <tr v-if="!loading && !items.length"><td colspan="7" class="text-center text-muted py-5">查無符合條件的流程紀錄</td></tr>
             <tr v-for="item in items" :key="item.processInstanceId">
               <td><strong>{{ item.documentNumber || item.businessKey }}</strong><div>{{ item.processName }}</div><small class="text-muted">{{ item.formName }}</small></td>
-              <td>{{ item.applicantAccount }}<small v-if="item.starterAccount !== item.applicantAccount" class="d-block text-muted">發起：{{ item.starterAccount }}</small></td>
+              <td>{{ item.ownerAccount }}<small v-if="item.initiatorAccount !== item.ownerAccount" class="d-block text-muted">發起：{{ item.initiatorAccount }}</small></td>
               <td><span v-for="value in item.relations" :key="value" class="badge text-bg-light border me-1">{{ relationLabel[value] || value }}</span></td>
               <td>{{ item.lastOutcome || item.lastActionType || '-' }}<small class="d-block text-muted">{{ formatDate(item.lastActionDate) }}</small></td>
               <td><span class="badge" :class="statusClass[item.instanceStatus] || 'text-bg-secondary'">{{ statusLabel[item.instanceStatus] || item.instanceStatus }}</span><small class="d-block mt-1 text-muted">{{ item.currentTaskNames?.join('、') || '-' }}</small></td>
@@ -231,7 +231,7 @@ onMounted(async () => {
       <article v-for="item in items" :key="item.processInstanceId" class="card border-0 shadow-sm mb-3">
         <div class="card-body">
           <div class="d-flex justify-content-between gap-2 mb-2"><strong>{{ item.documentNumber || item.businessKey }}</strong><span class="badge" :class="statusClass[item.instanceStatus] || 'text-bg-secondary'">{{ statusLabel[item.instanceStatus] }}</span></div>
-          <div>{{ item.processName }}</div><div class="small text-muted mb-3">申請人 {{ item.applicantAccount }}・{{ formatDate(item.startDate) }}</div>
+          <div>{{ item.processName }}</div><div class="small text-muted mb-3">申請人 {{ item.ownerAccount }}・{{ formatDate(item.startDate) }}</div>
           <div class="mb-3"><span v-for="value in item.relations" :key="value" class="badge text-bg-light border me-1">{{ relationLabel[value] }}</span></div>
           <NuxtLink class="btn btn-outline-primary w-100" :to="{ path: `/requests/${item.processInstanceId}`, query: { tenant: tenantId } }">查看流程紀錄</NuxtLink>
         </div>

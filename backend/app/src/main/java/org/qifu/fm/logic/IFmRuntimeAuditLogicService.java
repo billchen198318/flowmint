@@ -15,7 +15,7 @@ public interface IFmRuntimeAuditLogicService {
             String processInstanceId,
             FmFormData formData,
             String actorAccount,
-            String applicantAccount,
+            String ownerAccount,
             Date now);
 
     void recordTaskAction(

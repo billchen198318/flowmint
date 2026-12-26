@@ -10,15 +10,15 @@ import org.springframework.stereotype.Component;
 public class FmProcessStartProxyEvaluator {
 
     public boolean isAuthorized(
-            String starterAccount,
-            String applicantAccount,
+            String initiatorAccount,
+            String ownerAccount,
             String processDefId,
             List<FmProcessStartProxy> proxies,
             Date now) {
-        if (starterAccount == null || applicantAccount == null) {
+        if (initiatorAccount == null || ownerAccount == null) {
             return false;
         }
-        if (starterAccount.equals(applicantAccount)) {
+        if (initiatorAccount.equals(ownerAccount)) {
             return true;
         }
         if (proxies == null || now == null) {

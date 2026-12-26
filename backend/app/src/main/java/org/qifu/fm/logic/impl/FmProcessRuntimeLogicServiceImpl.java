@@ -197,14 +197,14 @@ public class FmProcessRuntimeLogicServiceImpl
         if (StringUtils.isBlank(tenantId)) {
             throw new ServiceException(BaseSystemMessage.parameterIncorrect());
         }
-        String starterAccount = UserUtils.getCurrentUser().getUsername();
-        validateTenantMembership(tenantId, starterAccount);
-        FmEmployee starter = activeApplicant(tenantId, starterAccount);
+        String initiatorAccount = UserUtils.getCurrentUser().getUsername();
+        validateTenantMembership(tenantId, initiatorAccount);
+        FmEmployee starter = activeApplicant(tenantId, initiatorAccount);
         Map<String, FmEmployee> employees = new LinkedHashMap<>();
-        employees.put(starterAccount, starter);
+        employees.put(initiatorAccount, starter);
 
         Map<String, Object> proxyParameters = activeParameters(tenantId);
-        proxyParameters.put("proxyAccount", starterAccount);
+        proxyParameters.put("proxyAccount", initiatorAccount);
         startProxyService.selectListByParams(proxyParameters).getValue().stream()
                 .filter(value -> isEffective(
                         value.getEffectiveFrom(), value.getEffectiveTo()))
@@ -220,7 +220,7 @@ public class FmProcessRuntimeLogicServiceImpl
 
         List<FmProcessStartApplicantView> values = employees.values().stream()
                 .map(employee -> applicantView(
-                        tenantId, employee, starterAccount))
+                        tenantId, employee, initiatorAccount))
                 .sorted((first, second) -> {
                     if (first.self() != second.self()) {
                         return first.self() ? -1 : 1;
@@ -232,7 +232,7 @@ public class FmProcessRuntimeLogicServiceImpl
     }
 
     private FmProcessStartApplicantView applicantView(
-            String tenantId, FmEmployee employee, String starterAccount) {
+            String tenantId, FmEmployee employee, String initiatorAccount) {
         String orgUnitName = null;
         try {
             FmEmployeeOrgAssignment assignment = primaryAssignment(
@@ -248,7 +248,7 @@ public class FmProcessRuntimeLogicServiceImpl
                 StringUtils.defaultIfBlank(
                         employee.getDisplayName(), employee.getAccount()),
                 orgUnitName,
-                starterAccount.equals(employee.getAccount()));
+                initiatorAccount.equals(employee.getAccount()));
     }
 
     private FmOrgUnitVersion activeOrgUnit(String tenantId, String orgUnitId) {
@@ -265,14 +265,14 @@ public class FmProcessRuntimeLogicServiceImpl
     public DefaultResult<List<FmProcessStartCatalogView>> catalog(
             FmProcessStartCatalogCommand command) throws ServiceException {
         if (command == null || StringUtils.isAnyBlank(
-                command.tenantId(), command.applicantAccount())) {
+                command.tenantId(), command.ownerAccount())) {
             throw new ServiceException(BaseSystemMessage.parameterIncorrect());
         }
-        String starterAccount = UserUtils.getCurrentUser().getUsername();
-        validateTenantMembership(command.tenantId(), starterAccount);
-        activeApplicant(command.tenantId(), starterAccount);
+        String initiatorAccount = UserUtils.getCurrentUser().getUsername();
+        validateTenantMembership(command.tenantId(), initiatorAccount);
+        activeApplicant(command.tenantId(), initiatorAccount);
         FmEmployee applicant = activeApplicant(
-                command.tenantId(), command.applicantAccount());
+                command.tenantId(), command.ownerAccount());
         Map<String, Object> parameters = processDefParameters(command.tenantId());
         Map<String, Object> categoryParameters = activeParameters(command.tenantId());
         Map<String, FmProcessCategory> categories = processCategoryService
@@ -292,7 +292,7 @@ public class FmProcessRuntimeLogicServiceImpl
                         command.tenantId(), processDef.getProcessDefId());
                 authorizeProxy(
                         command.tenantId(), processDef.getProcessDefId(),
-                        command.applicantAccount(), starterAccount);
+                        command.ownerAccount(), initiatorAccount);
                 authorizeStart(
                         command.tenantId(), processDef.getProcessDefId(),
                         version, applicant);
@@ -345,21 +345,21 @@ public class FmProcessRuntimeLogicServiceImpl
     public DefaultResult<FmProcessStartLoadView> loadStart(FmProcessStartLoadCommand command)
             throws ServiceException {
         if (command == null || StringUtils.isAnyBlank(
-                command.tenantId(), command.processDefId(), command.applicantAccount())) {
+                command.tenantId(), command.processDefId(), command.ownerAccount())) {
             throw new ServiceException(BaseSystemMessage.parameterIncorrect());
         }
-        String starterAccount = UserUtils.getCurrentUser().getUsername();
-        validateTenantMembership(command.tenantId(), starterAccount);
+        String initiatorAccount = UserUtils.getCurrentUser().getUsername();
+        validateTenantMembership(command.tenantId(), initiatorAccount);
         FmProcessVersion processVersion = publishedProcessVersion(
                 command.tenantId(), command.processDefId());
         FmProcessDef processDef = activeProcessDef(
                 command.tenantId(), command.processDefId());
         FmEmployee applicant = activeApplicant(
-                command.tenantId(), command.applicantAccount());
-        activeApplicant(command.tenantId(), starterAccount);
+                command.tenantId(), command.ownerAccount());
+        activeApplicant(command.tenantId(), initiatorAccount);
         authorizeProxy(
                 command.tenantId(), command.processDefId(),
-                command.applicantAccount(), starterAccount);
+                command.ownerAccount(), initiatorAccount);
         authorizeStart(
                 command.tenantId(), command.processDefId(),
                 processVersion, applicant);
@@ -368,7 +368,7 @@ public class FmProcessRuntimeLogicServiceImpl
                 processVersion.getVersionNo(),
                 processDef.getProcessKey(),
                 processDef.getProcessName(),
-                command.applicantAccount(),
+                command.ownerAccount(),
                 startForms(command.tenantId(), processVersion)));
     }
 
@@ -382,13 +382,13 @@ public class FmProcessRuntimeLogicServiceImpl
 	@Override
 	@Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
 	public DefaultResult<FmProcessSubmitView> submitAs(FmProcessSubmitCommand command,
-			String starterAccount) throws ServiceException {
+			String initiatorAccount) throws ServiceException {
         validate(command);
-		if (StringUtils.isBlank(starterAccount)) {
+		if (StringUtils.isBlank(initiatorAccount)) {
 			throw new ServiceException(BaseSystemMessage.parameterIncorrect());
 		}
         requireActiveTenant(command.tenantId());
-        FmProcessSubmitView existing = existingSubmission(command, starterAccount);
+        FmProcessSubmitView existing = existingSubmission(command, initiatorAccount);
         if (existing != null) {
             return success(existing);
         }
@@ -397,13 +397,13 @@ public class FmProcessRuntimeLogicServiceImpl
         requireExpectedProcessVersion(command, processVersion);
         ensureFormBound(command, processVersion);
         FmFormVersion formVersion = publishedFormVersion(command);
-        FmEmployee applicant = activeApplicant(command.tenantId(), command.applicantAccount());
-        validateTenantMembership(command.tenantId(), starterAccount);
-        activeApplicant(command.tenantId(), starterAccount);
+        FmEmployee applicant = activeApplicant(command.tenantId(), command.ownerAccount());
+        validateTenantMembership(command.tenantId(), initiatorAccount);
+        activeApplicant(command.tenantId(), initiatorAccount);
         authorizeProxy(
                 command.tenantId(), command.processDefId(),
-                command.applicantAccount(), starterAccount);
-        if (!starterAccount.equals(applicant.getAccount())) {
+                command.ownerAccount(), initiatorAccount);
+        if (!initiatorAccount.equals(applicant.getAccount())) {
             validateTenantMembership(command.tenantId(), applicant.getAccount());
         }
         FmEmployeeOrgAssignment assignment = selectedOrPrimaryAssignment(
@@ -421,7 +421,7 @@ public class FmProcessRuntimeLogicServiceImpl
         Date now = new Date();
         String businessKey = UUID.randomUUID().toString();
         String documentNumber = nextDocumentNumber(
-                processDef, command.tenantId(), starterAccount, now);
+                processDef, command.tenantId(), initiatorAccount, now);
         FmFormData formData = insertFormData(
                 command,
                 assignment,
@@ -433,7 +433,7 @@ public class FmProcessRuntimeLogicServiceImpl
                 businessKey,
                 runtimeVariables(
                         command, processVersion, assignment, formData, businessKey,
-						starterAccount));
+						initiatorAccount));
         FmProcessInstance processInstance = insertProcessInstance(
                 command,
                 processVersion,
@@ -442,17 +442,17 @@ public class FmProcessRuntimeLogicServiceImpl
                 flowableInstance,
                 businessKey,
                 documentNumber,
-                starterAccount,
+                initiatorAccount,
                 now);
         runtimeAuditService.recordSubmit(
                 command.tenantId(),
                 processInstance.getProcessInstanceId(),
                 formData,
-                starterAccount,
-                command.applicantAccount(),
+                initiatorAccount,
+                command.ownerAccount(),
                 now);
         attachmentBindingService.bind(
-                command.tenantId(), command.uploadSessionId(), starterAccount,
+                command.tenantId(), command.uploadSessionId(), initiatorAccount,
                 command.formId(), command.formVersionNo(), formData.getFormDataId(), now,
                 formVersion.getSchemaContent(), command.formData());
         return success(new FmProcessSubmitView(
@@ -470,7 +470,7 @@ public class FmProcessRuntimeLogicServiceImpl
                         command.processDefId(),
                         command.formId(),
                         command.idempotencyKey(),
-                        command.applicantAccount())
+                        command.ownerAccount())
                 || command.formVersionNo() == null
                 || command.processVersionNo() == null
                 || command.formData() == null) {
@@ -734,18 +734,18 @@ public class FmProcessRuntimeLogicServiceImpl
     private void authorizeProxy(
             String tenantId,
             String processDefId,
-            String applicantAccount,
-            String starterAccount)
+            String ownerAccount,
+            String initiatorAccount)
             throws ServiceException {
-        if (starterAccount.equals(applicantAccount)) {
+        if (initiatorAccount.equals(ownerAccount)) {
             return;
         }
         Map<String, Object> parameters = activeParameters(tenantId);
-        parameters.put("principalAccount", applicantAccount);
-        parameters.put("proxyAccount", starterAccount);
+        parameters.put("principalAccount", ownerAccount);
+        parameters.put("proxyAccount", initiatorAccount);
         boolean authorized = startProxyEvaluator.isAuthorized(
-                starterAccount,
-                applicantAccount,
+                initiatorAccount,
+                ownerAccount,
                 processDefId,
                 startProxyService.selectListByParams(parameters).getValue(),
                 new Date());
@@ -756,7 +756,7 @@ public class FmProcessRuntimeLogicServiceImpl
 
     private FmProcessSubmitView existingSubmission(
             FmProcessSubmitCommand command,
-            String starterAccount) throws ServiceException {
+            String initiatorAccount) throws ServiceException {
         Map<String, Object> parameters = new HashMap<>();
         parameters.put("tenantId", command.tenantId());
         parameters.put("idempotencyKey", command.idempotencyKey());
@@ -782,8 +782,8 @@ public class FmProcessRuntimeLogicServiceImpl
                 && command.processVersionNo().equals(process.getProcessVersionNo())
                 && command.formId().equals(formData.getFormId())
                 && command.formVersionNo().equals(formData.getFormVersionNo())
-                && command.applicantAccount().equals(formData.getOwnerAccount())
-                && starterAccount.equals(process.getInitiatorAccount())
+                && command.ownerAccount().equals(formData.getOwnerAccount())
+                && initiatorAccount.equals(process.getInitiatorAccount())
                 && formData.getFormDataId().equals(process.getFormDataId())
                 && sameJson(formData.getDataContent(), command.formData());
         if (!sameRequest) {
@@ -821,7 +821,7 @@ public class FmProcessRuntimeLogicServiceImpl
         value.setBusinessKey(businessKey);
         value.setDocumentNumber(documentNumber);
         value.setIdempotencyKey(command.idempotencyKey());
-        value.setOwnerAccount(command.applicantAccount());
+        value.setOwnerAccount(command.ownerAccount());
         value.setOwnerOrgUnitId(assignment.getOrgUnitId());
         value.setDataContent(objectMapper.writeValueAsString(command.formData()));
         value.setDataStatus("SUBMITTED");
@@ -838,7 +838,7 @@ public class FmProcessRuntimeLogicServiceImpl
             FmEmployeeOrgAssignment assignment,
             FmFormData formData,
             String businessKey,
-			String starterAccount) {
+			String initiatorAccount) {
         Map<String, Object> variables = new HashMap<>();
         variables.put(FmTaskAssignmentListener.VARIABLE_TENANT_ID, command.tenantId());
         variables.put(FmTaskAssignmentListener.VARIABLE_PROCESS_DEF_ID,
@@ -846,14 +846,14 @@ public class FmProcessRuntimeLogicServiceImpl
         variables.put(FmTaskAssignmentListener.VARIABLE_PROCESS_VERSION_NO,
                 processVersion.getVersionNo());
         variables.put(FmTaskAssignmentListener.VARIABLE_INITIATOR_ACCOUNT,
-                command.applicantAccount());
+                command.ownerAccount());
         variables.put(FmTaskAssignmentListener.VARIABLE_INITIATOR_ORG_UNIT_ID,
                 assignment.getOrgUnitId());
         variables.put(FmTaskAssignmentListener.VARIABLE_FORM_DATA, command.formData());
         variables.put(FmTaskAssignmentListener.VARIABLE_FORM_DATA_ID,
                 formData.getFormDataId());
         variables.put("flowmintBusinessKey", businessKey);
-		variables.put("flowmintStarterAccount", starterAccount);
+		variables.put("flowmintStarterAccount", initiatorAccount);
         return variables;
     }
 
@@ -865,7 +865,7 @@ public class FmProcessRuntimeLogicServiceImpl
             ProcessInstance flowableInstance,
             String businessKey,
             String documentNumber,
-            String starterAccount,
+            String initiatorAccount,
             Date now) {
         FmProcessInstance value = new FmProcessInstance();
         value.setTenantId(command.tenantId());
@@ -876,7 +876,7 @@ public class FmProcessRuntimeLogicServiceImpl
         value.setBusinessKey(businessKey);
         value.setDocumentNumber(documentNumber);
         value.setFormDataId(formData.getFormDataId());
-        value.setInitiatorAccount(starterAccount);
+        value.setInitiatorAccount(initiatorAccount);
         value.setInitiatorOrgUnitId(assignment.getOrgUnitId());
         value.setInstanceStatus("RUNNING");
         value.setStartDate(now);

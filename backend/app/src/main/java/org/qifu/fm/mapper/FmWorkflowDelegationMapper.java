@@ -10,6 +10,11 @@ import org.qifu.fm.entity.FmWorkflowDelegation;
 
 @Mapper
 public interface FmWorkflowDelegationMapper extends IBaseMapper<FmWorkflowDelegation, String> {
+	void logSelfApproval(@Param("grant") FmWorkflowDelegation grant,
+			@Param("previous") String previous, @Param("actor") String actor);
+
+	FmWorkflowDelegation lockDelegation(@Param("tenantId") String tenantId, @Param("oid") String oid);
+
 	String lockTenantForWrite(@Param("tenantId") String tenantId);
 
 	List<String> selectOverlappingActiveForUpdate(

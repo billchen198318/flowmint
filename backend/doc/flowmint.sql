@@ -3149,6 +3149,38 @@ COMMIT;
 SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
 
 --
+-- Table structure for table `fm_delegation_self_approval_log`
+--
+
+DROP TABLE IF EXISTS `fm_delegation_self_approval_log`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `fm_delegation_self_approval_log` (
+  `OID` char(36) NOT NULL,
+  `TENANT_ID` varchar(36) NOT NULL,
+  `DELEGATION_ID` varchar(36) NOT NULL,
+  `OLD_VALUE` char(1) DEFAULT NULL,
+  `NEW_VALUE` char(1) NOT NULL,
+  `CUSERID` varchar(24) NOT NULL,
+  `CDATE` datetime(3) NOT NULL,
+  PRIMARY KEY (`OID`),
+  KEY `IDX_DELEGATION_SELF_LOG` (`TENANT_ID`,`DELEGATION_ID`,`CDATE`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `fm_delegation_self_approval_log`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `fm_delegation_self_approval_log` WRITE;
+/*!40000 ALTER TABLE `fm_delegation_self_approval_log` DISABLE KEYS */;
+/*!40000 ALTER TABLE `fm_delegation_self_approval_log` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
 -- Table structure for table `fm_document_number_rule`
 --
 
@@ -5510,6 +5542,7 @@ CREATE TABLE `fm_workflow_delegation` (
   `SCOPE_TYPE` varchar(30) NOT NULL DEFAULT 'ALL',
   `SCOPE_REF_ID` varchar(36) DEFAULT NULL,
   `ALLOW_REDELEGATE` char(1) NOT NULL DEFAULT 'N',
+  `PROHIBIT_SELF_APPROVAL` char(1) NOT NULL DEFAULT 'Y',
   `STATUS` varchar(20) NOT NULL DEFAULT 'ACTIVE',
   `EFFECTIVE_FROM` datetime(3) NOT NULL,
   `EFFECTIVE_TO` datetime(3) NOT NULL,
@@ -7181,4 +7214,4 @@ SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*M!100616 SET NOTE_VERBOSITY=@OLD_NOTE_VERBOSITY */;
 
--- Dump completed on 2026-12-23 18:59:44
+-- Dump completed on 2026-12-26 15:36:47

@@ -38,6 +38,7 @@ const newForm = () => ({
   scopeType: "ALL",
   scopeRefId: "",
   allowRedelegate: "N",
+  prohibitSelfApproval: "Y",
   status: "ACTIVE",
   effectiveFrom: toLocal(new Date().toISOString()),
   effectiveTo: "",
@@ -70,12 +71,16 @@ const changeTenant = async () => {
   await loadOptions();
 };
 const changeScope = () => {
+  if (!form.value.scopeType.startsWith("LEAVE_")) {
+    form.value.prohibitSelfApproval = "Y";
+  }
   form.value.allowRedelegate = "N";
   form.value.scopeRefId = "";
 };
 const apply = async (value: any) => {
   form.value = {
     ...value,
+    prohibitSelfApproval: value.scopeType.startsWith("LEAVE_") ? value.prohibitSelfApproval : "Y",
     effectiveFrom: toLocal(value.effectiveFrom),
     effectiveTo: toLocal(value.effectiveTo),
   };
@@ -135,10 +140,14 @@ const validate = () => {
 };
 const save = async () => {
   if (!validate()) return;
+  const leave = form.value.scopeType.startsWith("LEAVE_");
+  if (leave && form.value.prohibitSelfApproval === "N" &&
+      !window.confirm("若節點允許自簽，代理人可核決本人申請的表單。已確認代理範圍並繼續儲存？")) return;
   showLoading();
   try {
     const payload = {
       ...form.value,
+      prohibitSelfApproval: leave ? form.value.prohibitSelfApproval : "N",
       effectiveFrom: new Date(form.value.effectiveFrom).toISOString(),
       effectiveTo: new Date(form.value.effectiveTo).toISOString(),
     };
@@ -367,6 +376,16 @@ onMounted(async () => {
           <div class="invalid-feedback">
             {{ invalidFeedback("effectiveTo", checkFields) }}
           </div>
+        </div>
+        <div v-if="form.scopeType.startsWith('LEAVE_')" class="col-12">
+          <div class="form-check">
+            <input id="prohibitSelfApproval" v-model="form.prohibitSelfApproval"
+              type="checkbox" class="form-check-input" true-value="Y" false-value="N" />
+            <label class="form-check-label" for="prohibitSelfApproval">
+              禁止代理人簽核本人申請的表單
+            </label>
+          </div>
+          <div class="form-text">取消勾選仍須遵守節點自簽政策。變更只影響新派送的待辦。</div>
         </div>
         <div class="col-12">
           <label class="form-label">代理原因</label>

@@ -110,13 +110,13 @@ public class FmTaskAssignmentListener implements TaskListener {
                     : resolveAssignment(context, task.getTaskDefinitionKey(), policy,
                             task.getProcessInstanceId(), false);
             Date now = new Date();
-            Map<String, String> grants = new LinkedHashMap<>();
-            Map<String, String> replacements = assignAtCreation(task, context, policy,
-                    resolved, now, grants);
-            String path = resolved.resolutionContext();
-            if (!replacements.isEmpty()) {
-                path = objectMapper.writeValueAsString(Map.of("original", objectMapper.readTree(path),
-                        "leaveAssignees", replacements, "delegationIds", grants));
+            AssignmentPlan plan = planAssignment(context, policy, resolved, now,
+                    task.getProcessInstanceId(), task.getVariable("flowmintAssignee"),
+                    task.getVariable("flowmintStarterAccount"));
+            if ("CANDIDATE".equals(policy.getAssignmentMode())) {
+                task.addCandidateUsers(plan.targets());
+            } else {
+                task.setAssignee(plan.targets().iterator().next());
             }
             runtimeAuditService.recordAssignmentSnapshot(
                     new FmAssignmentSnapshotCommand(
@@ -128,15 +128,15 @@ public class FmTaskAssignmentListener implements TaskListener {
                             resolved.resolverType(),
                             context.initiatorAccount(),
                             context.initiatorOrgUnitId(),
-                            path,
+                            plan.path(),
                             "CANDIDATE".equals(policy.getAssignmentMode())
                                     ? "CANDIDATE" : "ASSIGNEE",
-                            resolved.candidates(), replacements),
+                            resolved.candidates(), plan.replacements()),
                     now);
             notificationPublisher.taskAssigned(
                     context.tenantId(), task.getId(), task.getName(),
                     assignmentNotificationRecipients(task, policy, resolved.accounts().stream()
-                            .map(a -> replacements.getOrDefault(a, a))
+                            .map(a -> plan.replacements().getOrDefault(a, a))
                             .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new))),
                     context.initiatorAccount(), now);
         } catch (ServiceException exception) {
@@ -145,7 +145,8 @@ public class FmTaskAssignmentListener implements TaskListener {
                     new FmAssignmentIncidentRecorder.IncidentCommand(
                             context.tenantId(), task.getProcessInstanceId(), task.getId(),
                             task.getTaskDefinitionKey(), "ASSIGNMENT",
-                            "RESOLVER_FAILED", exception.getMessage(),
+                            exception instanceof LeaveSelfApprovalDenied
+                                    ? LEAVE_SELF_DENIED : "RESOLVER_FAILED", exception.getMessage(),
                             objectMapper.writeValueAsString(Map.of(
                                     "processDefId", context.processDefId(),
                                     "processVersionNo", context.versionNo(),
@@ -164,8 +165,21 @@ public class FmTaskAssignmentListener implements TaskListener {
         try {
             RuntimeContext context = context(execution);
             FmTaskPolicy policy = policy(context, taskDefKey);
-            return List.copyOf(resolveAssignment(context, taskDefKey, policy,
-                    execution.getProcessInstanceId(), true).accounts());
+            ResolvedAssignment resolved = resolveAssignment(context, taskDefKey, policy,
+                    execution.getProcessInstanceId(), true);
+            List<String> accounts = List.copyOf(resolved.accounts());
+            // Older deployments evaluate the collection again for every sequential vote.
+            // Keep this round's order on its MI root, never on the whole process.
+            DelegateExecution root = execution;
+            while (root != null && !root.isMultiInstanceRoot()) {
+                root = root.getParent();
+            }
+            if (root != null) {
+                root.setVariableLocal(VARIABLE_MI_TASK_KEY, taskDefKey);
+                root.setVariableLocal(VARIABLE_MI_ACCOUNTS, accounts);
+                root.setVariableLocal(VARIABLE_MI_CANDIDATES, candidateSnapshot(resolved));
+            }
+            return accounts;
         } catch (ServiceException exception) {
             throw new FlowableException("FlowMint Multi-instance 指派失敗："
                     + exception.getMessage(), exception);
@@ -214,6 +228,19 @@ public class FmTaskAssignmentListener implements TaskListener {
                         "accounts", accounts)), groups);
     }
 
+    private List<Map<String, Object>> candidateSnapshot(ResolvedAssignment resolved) {
+        return resolved.candidates().stream()
+                    .map(candidate -> {
+                        Map<String, Object> item = new LinkedHashMap<>();
+                        item.put("groups", List.copyOf(resolved.groups()
+                                .getOrDefault(candidate.account(), Set.of())));
+                        item.put("employeeId", candidate.employeeId());
+                        item.put("account", candidate.account());
+                        item.put("displayName", candidate.displayName());
+                        return item;
+                    }).toList();
+    }
+
     public void prepareMultiInstance(DelegateExecution execution, String taskDefKey) {
         execution.setVariable(VARIABLE_MI_TASK_KEY, taskDefKey);
         execution.setVariable(VARIABLE_MI_ACCOUNTS, null);
@@ -225,16 +252,7 @@ public class FmTaskAssignmentListener implements TaskListener {
                     policy, execution.getProcessInstanceId(), true);
             List<String> accounts = List.copyOf(resolved.accounts());
             execution.setVariable(VARIABLE_MI_ACCOUNTS, accounts);
-            execution.setVariable(VARIABLE_MI_CANDIDATES, resolved.candidates().stream()
-                    .map(candidate -> {
-                        Map<String, Object> item = new LinkedHashMap<>();
-                        item.put("groups", List.copyOf(resolved.groups()
-                                .getOrDefault(candidate.account(), Set.of())));
-                        item.put("employeeId", candidate.employeeId());
-                        item.put("account", candidate.account());
-                        item.put("displayName", candidate.displayName());
-                        return item;
-                    }).toList());
+            execution.setVariable(VARIABLE_MI_CANDIDATES, candidateSnapshot(resolved));
             execution.setVariable(VARIABLE_MI_ERROR, "");
             execution.setVariable(VARIABLE_MI_READY, true);
         } catch (ServiceException exception) {
@@ -436,9 +454,19 @@ public class FmTaskAssignmentListener implements TaskListener {
         }
         Set<String> excluded = new LinkedHashSet<>();
         if ("SKIP_ALREADY_APPROVED".equals(policy.getDuplicatePolicy())) {
-            approved.stream().filter(action -> "APPROVED".equals(action.getOutcome()))
-                    .map(FmTaskAction::getActorAccount)
-                    .filter(StringUtils::isNotBlank).forEach(excluded::add);
+            List<String> approvedIds = new ArrayList<>();
+            for (FmTaskAction action : approved) {
+                if ("APPROVED".equals(action.getOutcome()) && StringUtils.isNotBlank(action.getActorAccount())) {
+                    excluded.add(action.getActorAccount());
+                    if (StringUtils.isNotBlank(action.getTaskActionId())) {
+                        approvedIds.add(action.getTaskActionId());
+                    }
+                }
+            }
+            // A proxy's vote also satisfies the original principal's authority in this revision.
+            if (!approvedIds.isEmpty()) {
+                excluded.addAll(taskActionService.approvedLeavePrincipals(tenantId, processInstanceId, approvedIds));
+            }
         } else if ("MERGE_CONSECUTIVE".equals(policy.getDuplicatePolicy())) {
             String last = approved.getLast().getActorAccount();
             if (StringUtils.isNotBlank(last)) {
@@ -453,14 +481,46 @@ public class FmTaskAssignmentListener implements TaskListener {
 
 
     // Resolve the original chain first. A sequential task can start long after preflight.
-    private Map<String, String> assignAtCreation(DelegateTask task, RuntimeContext context,
-            FmTaskPolicy policy, ResolvedAssignment resolved, Date now,
-            Map<String, String> grants) throws ServiceException {
+    public static final String LEAVE_SELF_DENIED = "LEAVE_SELF_DENIED";
+
+    private static final class LeaveSelfApprovalDenied extends ServiceException {
+        private static final long serialVersionUID = 1L;
+
+        LeaveSelfApprovalDenied(String message) {
+            super(message);
+        }
+    }
+
+    public record AssignmentPlan(Set<String> targets, List<FmResolverCandidateView> candidates,
+            Map<String, String> replacements, String path) {}
+
+    public AssignmentPlan planRetry(String tenant, String process, Integer version, String instance,
+            FmTaskPolicy policy, Map<String, Object> variables, Object current, Date now)
+            throws ServiceException {
+        Object applicant = variables.get(VARIABLE_INITIATOR_ACCOUNT);
+        if (!(applicant instanceof String account) || account.isBlank()) {
+            throw new ServiceException("缺少申請人，無法檢查自簽政策");
+        }
+        Object form = variables.get(VARIABLE_FORM_DATA);
+        RuntimeContext context = new RuntimeContext(tenant, process, version, account,
+                (String) variables.get(VARIABLE_INITIATOR_ORG_UNIT_ID),
+                (String) variables.get(VARIABLE_FORM_DATA_ID),
+                Map.of("form", form instanceof Map<?, ?> map ? stringKeyMap(map) : Map.of()));
+        ResolvedAssignment resolved = resolveAssignment(context, policy.getTaskDefKey(), policy,
+                instance, false);
+        return planAssignment(context, policy, resolved, now, instance, current,
+                variables.get("flowmintStarterAccount"));
+    }
+
+    private AssignmentPlan planAssignment(RuntimeContext context, FmTaskPolicy policy,
+            ResolvedAssignment resolved, Date now, String instance, Object current, Object starter)
+            throws ServiceException {
+        Map<String, String> grants = new LinkedHashMap<>();
+        Map<String, String> flags = new LinkedHashMap<>();
         Set<String> principals = switch (policy.getAssignmentMode()) {
             case "ASSIGNEE" -> Set.of(resolved.accounts().iterator().next());
             case "CANDIDATE" -> resolved.accounts();
             case "ALL", "SEQUENTIAL" -> {
-                Object current = task.getVariable("flowmintAssignee");
                 if (!(current instanceof String account) || !resolved.accounts().contains(account)) {
                     throw new ServiceException("Multi-instance 簽核人變數不正確");
                 }
@@ -476,6 +536,18 @@ public class FmTaskAssignmentListener implements TaskListener {
             String target = principal;
             if (grant != null) {
                 target = grant.getDelegateAccount();
+                String flag = grant.getProhibitSelfApproval();
+                if (!"N".equals(flag) && !"Y".equals(flag)) {
+                    throw new LeaveSelfApprovalDenied("請假授權自簽設定無效：" + grant.getDelegationId());
+                }
+                if (target.equalsIgnoreCase(context.initiatorAccount())
+                        && (!"ALLOW".equals(policy.getSelfApprovalPolicy()) || "Y".equals(flag))) {
+                    String source = "ALLOW".equals(policy.getSelfApprovalPolicy()) ? "代理授權" : "節點政策";
+                    throw new LeaveSelfApprovalDenied(source + "禁止代理自簽，原簽核人 " + principal
+                            + "，代理人 " + target + "，授權 " + grant.getDelegationId()
+                            + "，節點 " + policy.getSelfApprovalPolicy() + "，禁止自簽 " + flag);
+                }
+                flags.put(principal, flag);
                 if (resolved.accounts().contains(target)) {
                     throw new ServiceException("請假代簽人與原簽核名單重複");
                 }
@@ -495,18 +567,21 @@ public class FmTaskAssignmentListener implements TaskListener {
             Set<String> eligible = new LinkedHashSet<>(replacements.values());
             Map<String, FmResolverCandidateView> candidates = new LinkedHashMap<>();
             applySelfApprovalPolicy(policy, context.initiatorAccount(), eligible, candidates);
-            applyDuplicatePolicy(policy, context.tenantId(), task.getProcessInstanceId(),
+            applyDuplicatePolicy(policy, context.tenantId(), instance,
                     eligible, candidates);
             if (eligible.size() != replacements.size()) {
                 throw new ServiceException("請假代簽人不符合自簽或重複簽核政策");
             }
         }
-        if ("CANDIDATE".equals(policy.getAssignmentMode())) {
-            task.addCandidateUsers(targets);
-        } else {
-            task.setAssignee(targets.iterator().next());
+        String path = resolved.resolutionContext();
+        if (!replacements.isEmpty()) {
+            path = objectMapper.writeValueAsString(Map.of("original", objectMapper.readTree(path),
+                    "leaveAssignees", replacements, "delegationIds", grants,
+                    "prohibitSelfApproval", flags, "selfApprovalPolicy", policy.getSelfApprovalPolicy(),
+                    "applicantAccount", context.initiatorAccount(),
+                    "starterAccount", starter == null ? "" : starter));
         }
-        return replacements;
+        return new AssignmentPlan(targets, resolved.candidates(), replacements, path);
     }
 
     static List<String> assignmentNotificationRecipients(

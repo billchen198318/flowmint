@@ -58,7 +58,7 @@ class FmProcessInstanceMapperXmlTest {
                     INSERT INTO fm_form_data VALUES ('T','F','form','owner');
                     INSERT INTO fm_process_instance
                         (tenant_id, process_instance_id, form_data_id, process_def_id, initiator_account)
-                        VALUES ('T','P','F','D','owner');
+                        VALUES ('T','P','F','D','proxy');
                     INSERT INTO fm_task_action VALUES
                         ('T','P','reviewer','1','RETURN','RETURNED','2026-12-01','a'),
                         ('T','P','other','2','APPROVE','APPROVED','2026-12-05','b'),
@@ -67,6 +67,9 @@ class FmProcessInstanceMapperXmlTest {
             var mapper = session.getMapper(FmProcessInstanceMapper.class);
             var params = new HashMap<String, Object>(Map.of(
                     "tenantId", "T", "account", "reviewer", "limit", 20, "offset", 0));
+            var row = mapper.selectUserHistory(params).get(0);
+            assertEquals("owner", row.getOwnerAccount());
+            assertEquals("proxy", row.getInitiatorAccount());
             params.put("outcome", "APPROVE");
             assertHistorySize(mapper, params, 1);
             params.put("actionStartDate", Timestamp.valueOf("2026-12-05 00:00:00"));

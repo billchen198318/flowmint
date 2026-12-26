@@ -3,8 +3,6 @@ package org.qifu.fm.logic.impl;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.Map;
 
 import org.apache.commons.lang3.StringUtils;
@@ -29,18 +27,15 @@ import org.qifu.fm.dto.view.FmAssignmentIncidentView;
 import org.qifu.fm.dto.view.FmResolverCandidateView;
 import org.qifu.fm.dto.view.FmTaskActionResultView;
 import org.qifu.fm.dto.view.FmOptionView;
-import org.qifu.fm.dto.view.FmResolverPreviewView;
 import org.qifu.fm.dto.view.FmTaskReassignPreviewView;
 import org.qifu.fm.entity.FmEmployee;
 import org.qifu.fm.entity.FmFormData;
 import org.qifu.fm.entity.FmProcessInstance;
 import org.qifu.fm.entity.FmTaskAssignmentSnapshot;
-import org.qifu.fm.entity.FmTaskAssignmentRule;
 import org.qifu.fm.entity.FmTaskPolicy;
 import org.qifu.fm.entity.FmTaskParallelAddSign;
 import org.qifu.fm.entity.FmTaskParallelAddSignMember;
 import org.qifu.fm.domain.notification.FmNotificationPublisher;
-import org.qifu.fm.domain.resolver.IFmAssignmentResolverService;
 import org.qifu.fm.flowable.FmTaskAssignmentListener;
 import org.qifu.fm.flowable.FmMultiInstanceIncidentBpmn;
 import org.qifu.fm.logic.IFmIncidentOperationsLogicService;
@@ -51,7 +46,6 @@ import org.qifu.fm.service.IFmFormDataService;
 import org.qifu.fm.service.IFmProcessInstanceService;
 import org.qifu.fm.service.IFmTaskAssignmentSnapshotService;
 import org.qifu.fm.service.IFmTenantAccountService;
-import org.qifu.fm.service.IFmTaskAssignmentRuleService;
 import org.qifu.fm.service.IFmTaskPolicyService;
 import org.qifu.fm.service.IFmTaskParallelAddSignMemberService;
 import org.qifu.fm.service.IFmTaskParallelAddSignService;
@@ -73,9 +67,8 @@ public class FmIncidentOperationsLogicServiceImpl
     private final IFmFormDataService formDataService;
     private final IFmTaskAssignmentSnapshotService assignmentSnapshotService;
     private final IFmRuntimeAuditLogicService auditLogicService;
-    private final IFmTaskAssignmentRuleService assignmentRuleService;
+    private final FmTaskAssignmentListener assignmentListener;
     private final IFmTaskPolicyService taskPolicyService;
-    private final IFmAssignmentResolverService assignmentResolverService;
     private final FmParallelAddSignLifecycleService parallelAddSignLifecycleService;
     private final IFmTaskParallelAddSignService parallelBatchService;
     private final IFmTaskParallelAddSignMemberService parallelMemberService;
@@ -91,9 +84,8 @@ public class FmIncidentOperationsLogicServiceImpl
             IFmFormDataService formDataService,
             IFmTaskAssignmentSnapshotService assignmentSnapshotService,
             IFmRuntimeAuditLogicService auditLogicService,
-            IFmTaskAssignmentRuleService assignmentRuleService,
+            FmTaskAssignmentListener assignmentListener,
             IFmTaskPolicyService taskPolicyService,
-            IFmAssignmentResolverService assignmentResolverService,
             FmParallelAddSignLifecycleService parallelAddSignLifecycleService,
             IFmTaskParallelAddSignService parallelBatchService,
             IFmTaskParallelAddSignMemberService parallelMemberService,
@@ -108,9 +100,8 @@ public class FmIncidentOperationsLogicServiceImpl
         this.formDataService = formDataService;
         this.assignmentSnapshotService = assignmentSnapshotService;
         this.auditLogicService = auditLogicService;
-        this.assignmentRuleService = assignmentRuleService;
+        this.assignmentListener = assignmentListener;
         this.taskPolicyService = taskPolicyService;
-        this.assignmentResolverService = assignmentResolverService;
         this.parallelAddSignLifecycleService = parallelAddSignLifecycleService;
         this.parallelBatchService = parallelBatchService;
         this.parallelMemberService = parallelMemberService;
@@ -207,6 +198,18 @@ public class FmIncidentOperationsLogicServiceImpl
         }
         Date now = new Date();
         FmEmployee target = activeEmployee(tenantId, request.targetAccount().trim(), now);
+        FmProcessInstance process = requiredProcess(tenantId, incident.processInstanceId());
+        FmFormData formData = requiredFormData(tenantId, process.getFormDataId());
+        if (target.getAccount().equalsIgnoreCase(formData.getOwnerAccount())) {
+            FmTaskPolicy policy = taskPolicyService.findByVersion(
+                    tenantId, process.getProcessDefId(), process.getProcessVersionNo()).stream()
+                    .filter(value -> incident.taskDefKey().equals(value.getTaskDefKey()))
+                    .findFirst().orElseThrow(() -> new ServiceException("找不到 Task Policy"));
+            if (!"ALLOW".equals(policy.getSelfApprovalPolicy())
+                    || FmTaskAssignmentListener.LEAVE_SELF_DENIED.equals(incident.errorCode())) {
+                throw new ServiceException("不可改派給受自簽政策限制的申請人");
+            }
+        }
         String actor = UserUtils.getCurrentUser().getUserId();
         clearIncidentCategory(task);
         taskService.getIdentityLinksForTask(task.getId()).stream()
@@ -220,8 +223,6 @@ public class FmIncidentOperationsLogicServiceImpl
                 });
         taskService.setAssignee(task.getId(), target.getAccount());
 
-        FmProcessInstance process = requiredProcess(tenantId, incident.processInstanceId());
-        FmFormData formData = requiredFormData(tenantId, process.getFormDataId());
         String snapshotId = auditLogicService.recordAssignmentSnapshot(
                 new FmAssignmentSnapshotCommand(
                         tenantId, formData.getFormDataId(), process.getProcessInstanceId(),
@@ -270,45 +271,32 @@ public class FmIncidentOperationsLogicServiceImpl
         FmProcessInstance process = requiredProcess(tenantId, incident.processInstanceId());
         Map<String, Object> variables = runtimeService.getVariables(
                 process.getProcessInstanceId());
-        String initiator = String.valueOf(variables.get(
-                FmTaskAssignmentListener.VARIABLE_INITIATOR_ACCOUNT));
-        List<FmTaskAssignmentRule> rules = assignmentRuleService.findByVersion(
-                tenantId, process.getProcessDefId(), process.getProcessVersionNo()).stream()
-                .filter(value -> incident.taskDefKey().equals(value.getTaskDefKey()))
-                .filter(value -> "ACTIVE".equals(value.getStatus())).toList();
-        if (rules.isEmpty()) {
-            throw new ServiceException("目前流程版本沒有可用的 Assignment Rule");
-        }
         FmTaskPolicy policy = taskPolicyService.findByVersion(
                 tenantId, process.getProcessDefId(), process.getProcessVersionNo()).stream()
                 .filter(value -> incident.taskDefKey().equals(value.getTaskDefKey()))
                 .findFirst().orElseThrow(() -> new ServiceException("找不到 Task Policy"));
-        LinkedHashMap<String, FmResolverCandidateView> candidates = new LinkedHashMap<>();
-        for (FmTaskAssignmentRule rule : rules) {
-            FmResolverPreviewView resolved = assignmentResolverService.resolve(
-                    rule, initiator, variables, rules.size() == 1 ? policy : null);
-            if (!"RESOLVED".equals(resolved.resultStatus())) {
-                throw new ServiceException(resolved.message());
-            }
-            resolved.candidates().forEach(value ->
-                    candidates.putIfAbsent(value.account(), value));
-        }
-        if (candidates.isEmpty()) {
-            throw new ServiceException("Retry 仍未解析出有效簽核人");
-        }
-        clearIncidentCategory(task);
-        applyRetryAssignment(task, policy, new LinkedHashSet<>(candidates.keySet()));
         Date now = new Date();
+        var plan = assignmentListener.planRetry(tenantId, process.getProcessDefId(),
+                process.getProcessVersionNo(), process.getProcessInstanceId(), policy, variables,
+                taskService.getVariable(task.getId(), "flowmintAssignee"), now);
+        clearIncidentCategory(task);
+        if ("CANDIDATE".equals(policy.getAssignmentMode())) {
+            plan.targets().forEach(account -> taskService.addCandidateUser(task.getId(), account));
+        } else {
+            taskService.setAssignee(task.getId(), plan.targets().iterator().next());
+        }
+        notificationPublisher.taskAssigned(tenantId, task.getId(), task.getName(),
+                List.copyOf(plan.targets()), UserUtils.getCurrentUser().getUserId(), now);
         String actor = UserUtils.getCurrentUser().getUserId();
         FmFormData formData = requiredFormData(tenantId, process.getFormDataId());
         String snapshotId = auditLogicService.recordAssignmentSnapshot(
                 new FmAssignmentSnapshotCommand(
                         tenantId, formData.getFormDataId(), process.getProcessInstanceId(),
                         task.getId(), task.getTaskDefinitionKey(), "INCIDENT_RETRY",
-                        actor, null, "INCIDENT:" + incident.incidentId(),
+                        actor, null, plan.path(),
                         "CANDIDATE".equals(policy.getAssignmentMode())
                                 ? "CANDIDATE" : "ASSIGNEE",
-                        List.copyOf(candidates.values())), now);
+                        plan.candidates(), plan.replacements()), now);
         auditLogicService.recordTaskAction(
                 tenantId, process.getProcessInstanceId(), task.getId(),
                 task.getTaskDefinitionKey(), "ADMIN_REASSIGN", "INCIDENT_RETRY_RESOLVED",
@@ -626,24 +614,6 @@ public class FmIncidentOperationsLogicServiceImpl
         // loaded task first, within the same transaction as the assignment.
         task.setCategory(null);
         taskService.saveTask(task);
-    }
-
-    private void applyRetryAssignment(
-            Task task, FmTaskPolicy policy, LinkedHashSet<String> accounts)
-            throws ServiceException {
-        switch (policy.getAssignmentMode()) {
-            case "ASSIGNEE" -> taskService.setAssignee(task.getId(), accounts.getFirst());
-            case "CANDIDATE" -> accounts.forEach(account ->
-                    taskService.addCandidateUser(task.getId(), account));
-            case "ALL", "SEQUENTIAL" -> {
-                Object selected = taskService.getVariable(task.getId(), "flowmintAssignee");
-                if (selected == null || !accounts.contains(selected.toString())) {
-                    throw new ServiceException("Multi-instance Retry 簽核人變數不正確");
-                }
-                taskService.setAssignee(task.getId(), selected.toString());
-            }
-            default -> throw new ServiceException("此 Task 派送方式不支援 Retry");
-        }
     }
 
     private void requireOperator(String tenantId) throws ServiceException {

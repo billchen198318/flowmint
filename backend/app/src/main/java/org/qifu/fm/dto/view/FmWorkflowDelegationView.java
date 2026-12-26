@@ -14,6 +14,7 @@ public record FmWorkflowDelegationView(
 		String scopeRefId,
 		String scopeLabel,
 		String allowRedelegate,
+		String prohibitSelfApproval,
 		String status,
 		Date effectiveFrom,
 		Date effectiveTo,

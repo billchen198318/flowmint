@@ -37,6 +37,7 @@ class FmLeaveAssignmentTest {
         var d = new FmWorkflowDelegation();
         d.setTenantId("T");
         d.setPrincipalAccount("A");
+        d.setProhibitSelfApproval("N");
         d.setDelegateAccount("B");
         d.setDelegationId("D");
         d.setScopeType(scope);
@@ -149,5 +150,37 @@ class FmLeaveAssignmentTest {
         listener.notify(task);
         verify(incidents).record(any());
         verify(task, times(1)).addCandidateUsers(any());
+        policy.setSelfApprovalPolicy("ALLOW");
+        d.setProhibitSelfApproval("Y");
+        listener.notify(task);
+        verify(incidents, times(2)).record(any());
+        verify(task, times(1)).addCandidateUsers(any());
+        verify(notifications, times(1)).taskAssigned(any(), any(), any(), any(), any(), any());
+        Map<String, Object> variables = Map.of("flowmintInitiatorAccount", "B",
+                "flowmintStarterAccount", "X");
+        assertThrows(ServiceException.class, () -> listener.planRetry(
+                "T", "P", 1, "I", policy, variables, null, new Date()));
+        d.setProhibitSelfApproval("N");
+        var retry = listener.planRetry("T", "P", 1, "I", policy, variables, null, new Date());
+        assertEquals(Set.of("B"), retry.targets());
+        var path = new ObjectMapper().readTree(retry.path());
+        assertEquals("N", path.path("prohibitSelfApproval").path("A").asString());
+        assertEquals("B", path.path("applicantAccount").asString());
+        assertEquals("X", path.path("starterAccount").asString());
+        listener.notify(task);
+        verify(task, times(2)).addCandidateUsers(Set.of("B"));
+        for (String node : List.of("SKIP_TO_NEXT", "REQUIRE_ALTERNATE", "INCIDENT")) {
+            policy.setSelfApprovalPolicy(node);
+            assertThrows(ServiceException.class, () -> listener.planRetry(
+                    "T", "P", 1, "I", policy, variables, null, new Date()));
+        }
+        policy.setSelfApprovalPolicy("ALLOW");
+        d.setProhibitSelfApproval("Y");
+        when(task.getVariable("flowmintInitiatorAccount")).thenReturn("X");
+        listener.notify(task);
+        verify(task, times(3)).addCandidateUsers(Set.of("B"));
+        d.setProhibitSelfApproval(null);
+        listener.notify(task);
+        verify(incidents, times(3)).record(any());
     }
 }

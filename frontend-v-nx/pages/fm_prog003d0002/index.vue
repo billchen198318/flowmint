@@ -51,6 +51,7 @@ store.gridConfig = getGridConfig(
     { label: "被代理人", field: "principalLabel" },
     { label: "代理人", field: "delegateLabel" },
     { label: "代理範圍", field: "scopeLabel" },
+    { label: "代理自簽", field: "selfApprovalLabel" },
     { label: "開始時間", field: "effectiveFrom" },
     { label: "結束時間", field: "effectiveTo" },
     { label: "狀態", field: "status" },
@@ -81,7 +82,12 @@ const query = async () => {
       );
       return;
     }
-    rows.value = response.data.value || [];
+    rows.value = (response.data.value || []).map((row: any) => ({
+      ...row,
+      selfApprovalLabel: row.scopeType.startsWith("LEAVE_")
+        ? (row.prohibitSelfApproval === "N" ? "依節點政策" : "禁止")
+        : "不適用",
+    }));
     setConfigTotal(store.gridConfig, response.data.pageOf?.countSize || 0);
   } catch (error: unknown) {
     setConfigTotal(store.gridConfig, 0);

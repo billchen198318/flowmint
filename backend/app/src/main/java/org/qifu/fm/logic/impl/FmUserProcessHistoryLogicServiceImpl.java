@@ -120,8 +120,8 @@ public class FmUserProcessHistoryLogicServiceImpl implements IFmUserProcessHisto
                 : List.of();
         return new FmUserProcessHistoryView(
                 row.getProcessInstanceId(), row.getBusinessKey(), row.getDocumentNumber(),
-                row.getProcessName(), row.getFormName(), row.getApplicantAccount(),
-                row.getStarterAccount(), List.copyOf(relations), row.getLastActionType(),
+                row.getProcessName(), row.getFormName(), row.getOwnerAccount(),
+                row.getInitiatorAccount(), List.copyOf(relations), row.getLastActionType(),
                 row.getLastOutcome(), row.getLastActionDate(), row.getInstanceStatus(),
                 currentTasks, row.getStartDate(), row.getEndDate());
     }

@@ -1,5 +1,7 @@
 package org.qifu.fm.service.impl;
 
+import java.util.List;
+
 import org.qifu.base.exception.ServiceException;
 import org.qifu.base.mapper.IBaseMapper;
 import org.qifu.base.model.DefaultResult;
@@ -20,6 +22,11 @@ public class FmTaskActionServiceImpl extends BaseService<FmTaskAction, String>
 
 	public FmTaskActionServiceImpl(FmTaskActionMapper mapper) {
 		this.mapper = mapper;
+	}
+
+	@Override
+	public List<String> approvedLeavePrincipals(String tenantId, String instanceId, List<String> actionIds) {
+		return mapper.approvedLeavePrincipals(tenantId, instanceId, actionIds);
 	}
 
 	@Override

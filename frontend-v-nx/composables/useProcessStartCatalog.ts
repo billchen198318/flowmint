@@ -10,7 +10,7 @@ export const useProcessStartCatalog = (defaultAccount: string) => {
   const tenants = ref<RuntimeTenant[]>([]);
   const tenantId = ref("");
   const applicants = ref<ProcessStartApplicant[]>([]);
-  const applicantAccount = ref(defaultAccount);
+  const ownerAccount = ref(defaultAccount);
   const processes = ref<ProcessStartCatalogItem[]>([]);
   const loading = ref(false);
   const errorMessage = ref("");
@@ -31,14 +31,14 @@ export const useProcessStartCatalog = (defaultAccount: string) => {
   const loadCatalog = async () => {
     const generation = ++catalogGeneration;
     const requestedTenant = tenantId.value;
-    const requestedApplicant = applicantAccount.value.trim();
+    const requestedApplicant = ownerAccount.value.trim();
     processes.value = [];
     errorMessage.value = "";
     if (!requestedTenant || !requestedApplicant) return;
     loading.value = true;
     try {
       const response: any = await runtimePost("/start/catalog", {
-        applicantAccount: requestedApplicant,
+        ownerAccount: requestedApplicant,
       }, tenantHeaders(requestedTenant));
       if (generation !== catalogGeneration || requestedTenant !== tenantId.value) return;
       if (!ok(response)) return fail(response, "無法載入可發起流程");
@@ -57,7 +57,7 @@ export const useProcessStartCatalog = (defaultAccount: string) => {
     ++catalogGeneration;
     const requestedTenant = tenantId.value;
     applicants.value = [];
-    applicantAccount.value = "";
+    ownerAccount.value = "";
     processes.value = [];
     errorMessage.value = "";
     if (!requestedTenant) {
@@ -75,8 +75,8 @@ export const useProcessStartCatalog = (defaultAccount: string) => {
       const selected = applicants.value.find(
         (item) => item.account === preferredApplicant,
       ) || applicants.value.find((item) => item.self) || applicants.value[0];
-      applicantAccount.value = selected?.account || "";
-      preferredApplicant = applicantAccount.value;
+      ownerAccount.value = selected?.account || "";
+      preferredApplicant = ownerAccount.value;
       await loadCatalog();
     } catch (error) {
       if (generation === applicantGeneration && requestedTenant === tenantId.value) {
@@ -114,7 +114,7 @@ export const useProcessStartCatalog = (defaultAccount: string) => {
     tenants,
     tenantId,
     applicants,
-    applicantAccount,
+    ownerAccount,
     processes,
     loading,
     errorMessage,
