@@ -2,7 +2,384 @@
 
 2026-12-20｜內部電子表單與簽核流程
 
+**本機 A01 通知驗收**　此環境未配置可用的 SMTP Server。只驗證站內通知與郵件佇列（Outbox）是否依規則建立。外部郵件投遞不列入驗收，因未配置 SMTP 而產生的連線逾時或投遞失敗不列為 BUG 或待測項目。
+
 簽核回歸測試請見 [40-簽核流程實測與回歸測試紀錄](backend/doc/40-簽核流程實測與回歸測試紀錄.md)，可查閱[測試順序與進度](backend/doc/40-簽核流程實測與回歸測試紀錄.md#測試順序)、[實測單號](backend/doc/40-簽核流程實測與回歸測試紀錄.md#已完成的瀏覽器實測)及[併發問題與回歸範圍](backend/doc/40-簽核流程實測與回歸測試紀錄.md#併發問題與回歸範圍)。
+
+## Web Form 與 BPMN 設計器專項檢查
+
+後續 13 項補測清單、進度與最終驗收結論請見 [BUG_AUDIT_NEW_2.md](BUG_AUDIT_NEW_2.md)。本檔保留既有測試證據及 NEW 編號問題紀錄。
+
+### NEW-051　設計器無法新增 File 附件元件【已修正】
+
+WF-01，A01 側欄原有 33 個元件，操作說明要求加入 File，但 Form.io 將它放在已停用的 premium 群組。FormDesigner.vue 改為單獨在進階元件啟用 File。QA_WF01_1798355689262 已確認可加入、複製、刪除副本、儲存及重載。未開啟其他 premium 元件。
+
+### NEW-052　Tabs 草稿儲存誤報分頁缺少 type【已修正】
+
+WF-01，QA_WF01_1798355557347 拖入 Tabs 後，後端將預設分頁視為一般欄位，報錯 components[0].components[0] 缺少 type。FmFormDesignValidator 現允許 tabs 直屬分頁以 components 陣列包裝欄位，分頁本身不列為資料綁定欄位。保留內層型別、跨頁重複 key 及可執行設定檢查。QA_WF01_1798355689262 儲存重載通過。
+
+### NEW-053　Address 預設子欄位帶入內嵌腳本導致草稿無法儲存【兩種模式已修正】
+
+WF-01，QA_WF01_1798355689262 選用 Custom Provider 後，Form.io 即使未開啟手動地址仍加入判斷 parent.manualMode 的 customConditional，遭後端拒絕。前端序列化時只清除非手動模式下完全匹配的預設條件，保留原編輯物件、其他條件及後端檢查。QA_WF01_1798355843047 重載及再次儲存通過。手動模式仍保留該條件，列入 WF-02 確認支援範圍。
+
+**WF-02 後續驗證**　勾選 Enable Manual Mode 後重現相同的拒存問題。Form.io 的 Address 模板本身已依模式控制子欄位顯示，因此兩種模式皆只移除完全相符的內建腳本。其他條件仍交由後端檢查。QA_WF02_1798356251780 已驗證手動地址切換、正式送單與 MariaDB 內容。
+
+### NEW-054　條件隱藏的必填文字欄位阻擋正式送單【單一文字等值條件已修正】
+
+WF-02，QA_WF02_1798356019991。toggle 等於 yes 才顯示必填欄位 detail。切回 no 後瀏覽器未送出 detail，但後端仍回報必填。FmFormSubmissionValidator 現在只在可判定的同層文字等值條件隱藏欄位時略過空值必填檢查。保留 validateWhenHidden、來源缺失、未支援條件的必填檢查及非空值的型別檢查。舊版 when/eq、新版單一 isEqual 均以 A01 實單回歸。複合條件及非文字來源未納入本次修正。
+
+### NEW-055　顯示條件引用已改名或刪除的欄位仍能發布【已修正，A01 回歸通過】
+
+2026-12-27　WF-05，QA_WF05_1798371894265 將 orgUnitId 改成 orgNew，必填欄位 detail 的 conditional.when 仍引用舊 Key，發布竟成功。FmFormDesignValidator 現在發布前先收集目前表單的欄位路徑，再檢查 conditional.when 與 conditional.conditions[].component。失效時指出元件位置及遺失的 Key，允許保留草稿。Data Action 的路徑限制維持原設定。
+
+QA_WF05_1798372045030 在 Chrome 刪除來源欄位後按發布，畫面指出缺少 orgUnitId，重載及 MariaDB 均確認草稿保留。QA_WF05_1798372034985 的兩種失效引用均遭拒，修正後發布成功。未掃描自訂 JavaScript 內的引用，也未修改舊發布版本。
+
+### NEW-056　任務缺少輸出連線，儲存草稿卻提示 start 未連通【已修正，A01 回歸通過】
+
+2026-12-27　BP-07，QA_BP07_1798374012962 的 review 任務沒有出口，原驗證依 XML 順序回報第一個無法走到終點的節點 start。FmBpmnDesignValidator 改為先指出缺少輸入或輸出連線的中間節點，再檢查整體可達性。原本就能阻擋儲存，修正範圍為提示定位。
+
+QA_BP07_1798374158054 重測缺入口與缺出口，儲存 API 均指出 review 及缺少的連線方向。新增 FmBpmnDesignValidatorTest 回歸，補齊流程後可發布。
+
+### Groovy 跨功能延伸測試【過度延伸，暫時不測試】
+
+2026-12-27　Groovy 專項測試已完成。以下組合暫不列入後續待測清單。
+
+- Groovy 搭配平行簽核併發（NEW-050 已完成回歸，暫不擴增情境）。
+- Groovy 搭配加簽、轉派或代理簽核（原規劃，尚未執行）。
+
+保留既有測試結果、修正及自動化回歸測試。平行簽核、加簽、轉派與代理仍可依各自的業務需求獨立測試。
+
+### NEW-050　Groovy 後兩個平行簽核節點同時核准時一方需重試【已修正，A01 四張實單通過】
+
+2026-12-27　QA_GP_1798354434742 及 QA_GP_1798354465847 共四張單，財務 fm00830 與主管 fm00610 同時核准時均有一方收到「簽核失敗，請稍後再試」。第一筆撤回，其餘三筆確認失敗方仍有待辦、未提前進入終審，重試後完成。未取得底層例外，無法判定具體衝突類型。
+
+FmTaskRuntimeLogicServiceImpl.action 改採 READ_COMMITTED。驗證帳號、待辦和流程後依租戶與表單資料 ID 取得資料列鎖，再查一次待辦及操作權限，避免等待期間另一分支退回導致舊待辦失效。此變更適用所有經 action 處理的簽核，同張表單的操作依序執行。新增等待期間待辦失效的回歸測試。後端 Fm*Test 共 714 項通過。
+
+**A01 回歸**　QA_GP_1798354584625 經 Groovy 計算後平行分流。兩個帳號分別載入待辦核對總額。退回時確認只剩一筆補件，重送後確認兩個新待辦 ID 及新總額。四張單最後一輪各兩筆併發核准皆首次成功，未重試。
+
+| 情境 | 金額 | 總額 | 流程實例 ID |
+|---|---|---|---|
+| 直接同時核准 | 50 | 100 | `a6173a83-01c2-11f2-84b8-902e16ae3e2d` |
+| 主管未簽，財務退回 | 25 → 35 | 50 → 70 | `a6aaef45-01c2-11f2-84b8-902e16ae3e2d` |
+| 主管已簽，財務退回 | 24.5 → 34.5 | 49 → 69 | `a78e98ec-01c2-11f2-84b8-902e16ae3e2d` |
+| 財務退回與主管核准同時送出，退回成功，舊待辦核准遭拒 | 30 → 40 | 60 → 80 | `a87a30d8-01c2-11f2-84b8-902e16ae3e2d` |
+
+MariaDB 確認直接核准單執行 Groovy 一次，三筆補件單各兩次。每張單最後一輪財務及主管各核准一次，終審各一次，均 COMPLETED、無待辦。測試流程與表單主檔已停用。
+
+<a id="new-049"></a>
+
+### NEW-049　補件重送誤判唯讀數值已修改【已修正，A01 三條分支回歸通過】
+
+2026-12-27 實例 `c6ab7d5a-01c1-11f2-b770-902e16ae3e2d` 退回後，申請人只改 amount，唯讀 total 從資料庫的 1E+2 以 JSON 數值 100 送回，卻被拒絕。FmTaskFieldPolicyValidator 原先以 deepEquals 比較不同 Java 數字型別。現於兩側都是 Number 時另以 BigDecimal 比較數值，不轉換字串。新增測試涵蓋等值、字串、實際改值及高精度差異。後端 Fm*Test 共 713 項通過。
+
+A01 流程 QA_BACK_1798354297969，補件節點僅允許編輯 amount。每筆先將 total 加 1 送出，均遭拒絕，再保留原 total 並修改 amount 重送。
+
+| 金額變化 | Groovy 總額變化 | 退回前 → 重送後 | 流程實例 ID |
+|---|---|---|---|
+| 50 → 25 | 100 → 50 | finance → manager | `f9e58072-01c1-11f2-b437-902e16ae3e2d` |
+| 25 → 24.5 | 50 → 49 | manager → review | `faea1f77-01c1-11f2-b437-902e16ae3e2d` |
+| 24.5 → 50 | 49 → 100 | review → finance | `fbc7d58c-01c1-11f2-b437-902e16ae3e2d` |
+
+MariaDB 確認每筆成功執行 Groovy 兩次，保留六份快照。依序為 SUBMIT v1、SYSTEM_TASK_APPLY v2、RETURN v2、RESUBMIT v3、SYSTEM_TASK_APPLY v4、APPROVE v4。v3 記錄新金額與重算前的總額，v4 更新總額再分流。三筆均 COMPLETED、無待辦，測試主檔已停用。
+
+### 2026-12-27　A01 Groovy 輸出驗證與多欄位回寫【通過】
+
+流程 QA_OUTPUT_1798354007687 v1，四張單起始值均為 total = 7、fee = 8。兩欄均允許系統回寫，輸出結構要求兩欄皆為必填數字。
+
+| 金額 | 腳本輸出 (total, fee) | 實測結果 | 流程實例 ID |
+|---|---|---|---|
+| 50 | 100, 2 | 兩欄更新至 REVISION_NO 2，有回寫快照，唯一 finance 待辦核准結案 | `4b40a417-01c1-11f2-b6be-902e16ae3e2d` |
+| 51 | 字串, 2 | 型別錯誤 | `4b531abe-01c1-11f2-b6be-902e16ae3e2d` |
+| 52 | 缺少 total, 2 | 缺少必要欄位 | `4b6f7c79-01c1-11f2-b6be-902e16ae3e2d` |
+| 53 | 106, 字串 | 第二欄錯誤，第一欄未被部分寫入 | `4b828f62-01c1-11f2-b6be-902e16ae3e2d` |
+
+三筆異常均為 FAILED / GROOVY_OUTPUT_INVALID。MariaDB 確認流程保持 RUNNING、無待辦、無執行回寫快照，REVISION_NO 仍為 1，兩欄保留原值。撤回後均為 CANCELLED。另以 QA_DENY_1798354034635 移除 fee 的回寫授權，腳本驗證通過，發布 API 以 GROOVY_PUBLICATION_CONTRACT_INVALID 拒絕。兩組主檔均已停用。
+
+實單覆蓋寫入前的整體驗證。寫入後遇快照或流程推進失敗的交易回滾由自動化測試涵蓋。Groovy 欄位契約、映射、發布及交易提交測試共 28 項通過。
+
+### 2026-12-27　A01 Groovy 逾時、人工重試與撤回【通過】
+
+設定允許的最短逾時 100 ms，腳本將金額乘以 2。首次設計器驗證（QA_TIMEOUT_1798353825578）收到 GROOVY_TIMEOUT。暖機後相同腳本在 QA_TIMEOUT_1798353845037 v1 通過驗證並發布。重啟本機服務後送出兩張單，首次 attempt 均為 FAILED / GROOVY_TIMEOUT，流程均為 RUNNING、REVISION_NO 為 1、total 為空、待辦為 0。冷啟動耗時隨環境變動，未測長時間執行的腳本。
+
+| 流程實例 ID | 操作 | MariaDB 與收件匣核對 |
+|---|---|---|
+| `fe34d343-01c0-11f2-a26a-902e16ae3e2d` | 同一 requestId 循序送兩次人工重試 | 僅新增 attempt 2，SUCCEEDED，50 → 100，REVISION_NO 為 2，唯一 finance 待辦核准後 COMPLETED |
+| `fe56b33a-01c0-11f2-a26a-902e16ae3e2d` | 撤回後要求重試預覽，收到 GROOVY_RETRY_INVALID | 流程 CANCELLED，只保留首次失敗，REVISION_NO 仍為 1，total 仍為空 |
+
+最終兩筆均無待辦，兩組流程及表單主檔均已停用。
+
+<a id="new-048"></a>
+
+### NEW-048　人工重試與撤回併發時，撤回 API 回傳引擎內部訊息【訊息已修正，A01 回歸通過】
+
+2026-12-27 修正。FmProcessRuntimeController 的撤回與取消端點原先直接將例外交給 exceptionResult，現改用 workflowError，保留業務提示，技術錯誤則提示重新整理確認狀態，若仍在進行中再試。未改變交易或自動重送請求。新增控制器測試涵蓋引擎衝突、資料庫錯誤與申請人權限提示，後端 Fm*Test 共 712 項通過。
+
+**A01 回歸**　流程 `QA_RACE_1798353641169` 共 6 張單。金額 50 的實例 `70e4118a-01c0-11f2-a584-902e16ae3e2d` 重試受理，撤回衝突時收到「撤回失敗，請重新整理確認流程狀態，若仍在進行中請再試一次」，未顯示引擎 ID。確認流程仍在進行中、總額為 100 且只有一個待辦，重新撤回成功。金額 51 至 54 的四筆撤回成功，重試遭拒，均維持 attempt 1。金額 55 在重試送出後 106 ms 送撤回，第二次執行取消，未回寫。最終 MariaDB 確認 6 筆流程與表單均為 CANCELLED，共 6 筆 WITHDRAW，無剩餘待辦。主檔已停用。實單未取得底層例外完整堆疊，無法斷定具體鎖衝突類型。
+
+**原始重現紀錄**
+
+2026-12-27 本機 A01，流程 `QA_RACE_1798353373648`。四張單均以 REPEATABLE_READ 重現首次失敗，再以 READ_COMMITTED 啟動服務。各單使用重試預覽的 revision 0、generation 1。時間以測試端發送第一個請求為起點。
+
+| 流程實例 ID | 操作 | 結果 |
+|---|---|---|
+| `d16fe862-01bf-11f2-9c3a-902e16ae3e2d` | 相同 requestId 同時重試 | 兩次回應成功，僅執行到 attempt 2，50 → 100 |
+| `d1840cb9-01bf-11f2-9c3a-902e16ae3e2d` | 不同 requestId 同時重試 | 一次成功，另一次 GROOVY_RETRY_INVALID，僅執行到 attempt 2，51 → 102 |
+| `d196d184-01bf-11f2-9c3a-902e16ae3e2d` | 同時送 retry 與 mine/withdraw | 91 ms 重試受理，302 ms 撤回失敗。流程仍 RUNNING，attempt 2 FAILED。稍後再撤回成功 |
+| `d1a836bd-01bf-11f2-9c3a-902e16ae3e2d` | 重試後 109 ms 送撤回 | 撤回成功，attempt 2 FAILED |
+
+第三筆撤回回應的 message 以 `Execution[ id 'd1971fb0-01bf-11f2-9c3a-902e16ae3e2d' ]` 開頭。測試端僅保留部分訊息，尚無法確認底層例外類型。預期衝突時回傳可理解的處理提示，讓申請人知道是否需重新整理並再次撤回。修正後須重測兩個操作的先後順序及交易結果。
+
+前兩筆表單 REVISION_NO 均為 2，各只有一個 finance 待辦，核准後 COMPLETED。後兩筆最終 CANCELLED，REVISION_NO 均為 1、total 仍為空。四張單均無殘留待辦，主檔已停用。兩次撤回情境均未觀察到成功計算結果在撤回後抵達，該時序僅有自動回歸覆蓋。FmGroovyRuntimeCommitLogicTest、FmGroovyCancellationLogicTest、FmGroovyRetryJobTest 合計 23 項通過。
+
+### 2026-12-27　A01 Groovy 失敗、人工重試與復原【通過】
+
+兩筆實單首次失敗時，流程均為 RUNNING、表單 REVISION_NO 為 1、total 為空、待辦為 0。各透過營運 API 預覽原輸入重試，再以同一 requestId 送出兩次人工重試請求。MariaDB 確認每單僅有兩筆 attempt，含首次執行。
+
+| 流程實例 ID | 故障條件 | 第一次 → 第二次 | 核對結果 |
+|---|---|---|---|
+| `55953663-01bf-11f2-bf35-902e16ae3e2d` | 臨時服務使用 REPEATABLE_READ，出現 GROOVY_RUNTIME_FAILED，改回 READ_COMMITTED 後重試 | FAILED → SUCCEEDED | 50 加倍為 100，REVISION_NO 為 2，僅一個 finance 待辦，核准後 COMPLETED |
+| `8a1a3020-01bf-11f2-9b8b-902e16ae3e2d` | 金額 0 觸發除以零，原輸入重試仍為 GROOVY_RUNTIME_ERROR | FAILED → FAILED | 重試後仍為 RUNNING，無回寫、無待辦，申請人撤回後為 CANCELLED |
+
+兩組測試主檔均已停用，無殘留待辦。僅調整臨時服務啟動參數。本輪涵蓋人工重試與循序重送，未測自動重試排程或同時送出請求。
+
+### 2026-12-27　A01 跨功能整合測試，Groovy 回寫後立即進入排他閘道【通過】
+
+流程 `QA_MIX_1798353044739` v1 驗證、預覽與發布均通過。起單只提供金額及申請人，Groovy 計算 `total = amount × 2` 並回寫表單，下一個節點直接以 `flowmintFormData.total` 依序判斷是否達 100、50，否則走預設路徑。
+
+| 起單金額 | MariaDB 回寫總額 | 唯一待辦與實際核准關卡 | 流程實例 ID |
+|---|---|---|---|
+| 50 | 100 | finance | `0f9300da-01bf-11f2-ab6b-902e16ae3e2d` |
+| 25 | 50 | manager | `107cc3c3-01bf-11f2-ab6b-902e16ae3e2d` |
+| 24.5 | 49 | review | `10f8839b-01bf-11f2-ab6b-902e16ae3e2d` |
+
+三筆表單均為第 2 版資料（REVISION_NO = 2），流程及表單狀態均為 COMPLETED。核准後收件匣與引擎均無這三筆的待辦。測試流程及表單主檔已停用。
+
+<a id="new-047"></a>
+
+### NEW-047　Groovy 非同步執行後建立簽核待辦缺少稽核帳號【已修正，A01 兩版實單通過】
+
+2026-12-27 A01。首次測試漏設 [第 35 章](backend/doc/35-SystemTask的Groovy腳本規劃.md) 指定的 READ_COMMITTED。MariaDB 1020 發生在鎖定執行紀錄時，單版也能重現。改用既定隔離設定後，流程走到後續 User Task 時因 CUSERID 缺值而回滾，流程 56a2fd1a-019a-11f2-92af-902e16ae3e2d 已撤回，保留失敗歷程。
+
+**修正**　[簽核人指派監聽器](backend/app/src/main/java/org/qifu/fm/flowable/FmTaskAssignmentListener.java) 在沒有工作執行緒稽核帳號時暫用 SYSTEM_TASK，既有登入者優先，離開監聽器時清除本次建立的帳號。[回歸測試](backend/app/src/test/java/org/qifu/fm/flowable/FmTaskAssignmentAuditTest.java) 涵蓋例外清理及既有帳號保留。後端 Fm*Test 共 711 項通過。
+
+**實單**　QA_GROOVY_1798337441989。tester 起單，fm00830 簽核。v1 先停在 review，發布 v2 後才核准兩張單。輸入均為 12.5，兩版 CHECK、試跑及發布通過。MariaDB 確認兩次執行均為 SUCCEEDED、attempt 1，表單及 SYSTEM_TASK_APPLY 快照版次均為 2，review 指派帳號為 tester、finalReview 為 SYSTEM_TASK。兩單均 COMPLETED，測試主檔已停用。
+
+| 版本 | 流程 ID | 算式 | 試跑／表單／快照 |
+|---|---|---|---|
+| v1 | baf53549-019a-11f2-897c-902e16ae3e2d | 12.5 × 2 | 25 |
+| v2 | bb6fbca7-019a-11f2-897c-902e16ae3e2d | 12.5 × 3 | 37.5 |
+
+### 2026-12-27 A01 整合驗收
+
+本機 Chrome、Spring Boot、MariaDB。測試用表單及流程主檔已停用，保留測試歷程。本輪後端 Fm*Test 共 709 項通過。
+
+- NEW-041　QA_EDIT_1798335985159 的 v2 草稿試跑輸入 777，同版切換維持 777，切到 v1 唯讀顯示 123，返回 v2 為 50。
+- NEW-042　首次流程併發有一方顯示 MariaDB Record has changed 例外。已在兩個設計器的儲存 API 將資料庫衝突轉為重新載入提示。QA_EDIT_1798336363276 表單與流程各測 tester、fm00830 兩帳號同時儲存一輪，再以 tester 各測三輪，每輪均一方成功、一方收到衝突提示。另以最新草稿搭配過期主檔提交，重讀確認主檔與草稿皆未覆蓋。
+- NEW-043、NEW-045　QA_PAR_1798336139304。兩單均於金額 5 改 12 後、1.2 秒非同步計算完成前按送出。重載及結案資料庫總額均為 24。財務與主管使用不同任務節點，均由 fm00830 處理。主管未簽即退回 b3c617bf-0197-11f2-bb96-902e16ae3e2d，主管已簽再退回 b7a43cc7-0197-11f2-bb96-902e16ae3e2d。退回後僅一筆補件，重送後各一筆財務、主管待辦，當輪兩人都完成才出現終審。流程及表單均 COMPLETED，待辦 0。兩單合計站內指派通知 14 筆及完成通知 2 筆均 SENT。未測依金額分支或外部郵件投遞。
+- NEW-044　QA_FILE_1798336231428。DataGrid 及 EditGrid 各兩列，附件設為多檔上限 4，延後實際刪除回應 1.4 秒。刪首列 ea8ff911-0197-11f2-bb96-902e16ae3e2d、刪末列 eebd764a-0197-11f2-bb96-902e16ae3e2d 均能送出。重載核對剩餘列與附件 ID，四次下載逐位元組一致。驗收後已撤回，流程及表單均 CANCELLED，待辦 0。
+
+<a id="new-046"></a>
+
+### NEW-046　DataGrid 單檔欄位跨列累計上限【已修正，A01 實單通過】
+
+QA_FILE_1798336218772，DataGrid 兩列各顯示最多 1 個附件。第一列上傳一張 PNG 成功，第二列上傳第一張即收到「附件數量已達此欄位設定上限」。原後端依租戶、上傳批次、欄位 key 及暫存狀態統計，未區分列。
+
+**2026-12-27 修正**　DataGrid 與 EditGrid 每列獨立套用欄位件數及總容量，同欄所有列合計仍限 20 件、50 MB。送單時依實際列及資料庫檔案大小複驗，詳見[附件規格](backend/doc/22-附件上傳與儲存規格.md)。
+
+**A01 驗收**　兩種表格各兩列，每列各上傳一張 PNG。單檔設定 437ac5ae-0199-11f2-8323-902e16ae3e2d 拒絕同列第二件。多檔設定 45ea3e68-0199-11f2-8323-902e16ae3e2d 每列上限 100 bytes，拒絕同列超量上傳，也拒絕送單時將兩列附件合併超限。恢復原分列後正常送單，兩單共八件附件 ID 及下載內容均正確。
+
+**回歸**　NEW-044 刪首列 532b0962-0199-11f2-8323-902e16ae3e2d、刪末列 5777322b-0199-11f2-8323-902e16ae3e2d 均通過，四件下載內容一致。四單均撤回，MariaDB 確認流程及表單為 CANCELLED，待辦 0，測試主檔已停用。後端 710 項、前端 67 項及正式建置通過。
+
+### 2026-12-27 自動測試
+
+- [NEW-041](#new-041) 已修正。表單跨版本切換時清除試跑資料，同一版本內切換設計與試跑則保留輸入。Chrome 已重測原始案例，A01 實機複測通過。
+
+- 第 8 項使用無頭 Chrome、專案 Form.io、起單頁的 useRuntimeForm、useFormCustomJavascript 及 useRuntimeSubmit，攔截送單請求並模擬成功回應。依序載入 v1、v2、v1，輸入 12 後表單版本與送出總額分別為 (1, 24)、(2, 36)、(1, 24)。beforeSubmit 回傳檢核失敗或拋出例外均未送出，afterSubmit 拋出例外時只送出一次並顯示警告。設計器試跑重設及切換測試 2 項通過。非同步連動未完成時送出發現 [NEW-045](#new-045)。
+
+- 第 1 項 Groovy 後端 247 項、前端草稿 5 項通過。[FmGroovyLifecycleTest](backend/app/src/test/java/org/qifu/fm/logic/FmGroovyLifecycleTest.java) 使用 JVM 實際執行兩版腳本及發布編譯。輸入 12.5，v1 乘 2 得 25，v2 乘 3 得 37.5。先執行已發布 v2，再執行已退役 v1，表單回寫計畫的 total 均與各自試跑一致。將 v2 腳本配上 v1 版本清單時，驗證以 GROOVY_MANIFEST_MISMATCH 拒絕。版本狀態由測試設定，未經 A01 發布 API、Flowable 實單或資料庫回寫。
+
+- 第 4 項平行閘道退回補件的兩種異常已修正，見 [NEW-043](#new-043)。本輪使用 H2 與 Flowable 記憶體引擎，未執行 A01 實單。
+
+- 第 6 項 [NEW-042](#new-042) 已修正。表單及流程設計器各驗證 B 未改說明與另改說明兩種情境，均只送出一筆草稿請求，收到衝突時保留輸入。A01 雙帳號併發儲存通過。
+- 第 3 項排他閘道通過後端驗證與記憶體引擎測試。[FmGatewayRoutingTest](backend/app/src/test/java/org/qifu/fm/domain/workflow/FmGatewayRoutingTest.java) 使用依序為金額 ≥ 100、≥ 50 的條件。100 同時命中時只走第一條，50 走第二條，49 走預設路徑。各產生一筆待辦，完成後均結案。移除預設設定後，發布前驗證拒絕並提示 Default Flow。新增 2 項及既有 FmBpmnDesignValidatorTest 18 項全數通過。
+
+### 2026-12-26 進度摘要
+
+- **已結案 3 項**　NEW-039、NEW-040、NEW-012 已修正，A01 真實環境 5 項回歸通過，詳見下表。
+- **當時待確認設計 1 項**　[NEW-041](#new-041) 於 12 月 27 日採用切版重設試跑資料。
+
+- **新增已確認問題 1 項**　[NEW-042](#new-042) 兩個設計器儲存舊草稿時會覆蓋已保存的主檔說明，已於 12 月 27 日修正。
+
+### 設計器延伸測試清單
+
+截至 2026-12-27，8 項延伸測試均已完成，涵蓋情境如下。
+
+| 編號 | 項目 | 本輪狀態 | 已驗證情境 |
+|---|---|---|---|
+| 1 | Groovy 完整生命週期 | [NEW-047](#new-047) 已修正，A01 兩版實單通過 | 發布、舊單版本隔離、後續指派、資料庫及快照回寫已核對 |
+| 2 | 表單版本相容性 | 通過 | v1 已結案、已撤回與簽核中單據仍顯示原欄位與資料，v2 新單使用新版欄位 |
+| 3 | BPMN 條件分支 | 排他閘道引擎及 A01 實測通過 | 設計器提示、後端拒存、發布及三條分支結案均通過 |
+| 4 | BPMN 平行閘道 | NEW-043 已修正，兩條重現路徑回歸通過 | A01 兩條退回路徑已結案 |
+| 5 | 表單複雜元件 | [NEW-044](#new-044)、[NEW-046](#new-046) 已修正 | A01 單檔、多檔、交錯刪除、送單、重載與下載通過 |
+| 6 | 設計器併發修改 | NEW-042 已修正，自動回歸通過 | A01 雙帳號併發及回滾驗證通過 |
+| 7 | BPMN 匯出及匯入 | 通過 | Chrome 固定樣本 7 項檢查及真實 API 匯出、清空、匯入、儲存與重載比對通過 |
+| 8 | 表單自訂 JavaScript | NEW-045 已修正，Chrome 送單請求回歸通過 | A01 實單通過 |
+
+### 第 3 項　A01 排他閘道實測（2026-12-27）
+
+在 Chrome 匯出完整版本，移除預設路徑後重新匯入。按下儲存草稿時，設計器提示「route 必須設定 Default Flow」。直接呼叫儲存 API 也遭拒。提示複測使用 `QA_GATE_1798352877590`。
+
+發布含預設路徑的 `QA_GATE_1798352771431` v1 後，tester 起單，fm00830 每單只收到一個待辦。MariaDB 確認核准關卡如下，三筆流程及表單均為 `COMPLETED`，剩餘待辦均為 0。兩組測試流程與表單主檔均已停用。
+
+| 金額 | 命中條件 | 核准關卡 | 流程實例 ID |
+|---|---|---|---|
+| 100 | 兩條條件皆成立，採第一條 | finance | `6cdb4511-01be-11f2-897c-902e16ae3e2d` |
+| 50 | 達第二條門檻 | manager | `6d0ae0b3-01be-11f2-897c-902e16ae3e2d` |
+| 49 | 未達門檻，走預設路徑 | review | `6d2d5cf5-01be-11f2-897c-902e16ae3e2d` |
+
+<a id="new-045"></a>
+
+### NEW-045　欄位連動尚未完成就送出新金額與舊總額【建議 P1｜前端已修正，A01 實單通過】
+
+2026-12-27 Chrome 測試使用非必填數字欄位 amount、total。onFieldChange 讀取 amount，等待非同步工作後透過 ctx.setValue 更新 total。beforeSubmit 未另行重算。以下確認的是送單請求內容，未驗證 A01 後端是否接受或寫入。
+
+1. v1 乘 2，先輸入 5，確認 total 為 10。改輸入 12，等 onFieldChange 已進入等待狀態後呼叫送出，再解除等待。請求為 amount 12、total 10，畫面稍後更新為 24。
+2. v2 乘 3，同樣操作送出 12、15，畫面稍後更新為 36。若首次輸入 12 就在等待期間送出，v1 請求缺少 total。
+
+[欄位連動](frontend-v-nx/composables/useFormCustomJavascript.ts) 會排隊處理 change，但[起單送出](frontend-v-nx/composables/useRuntimeSubmit.ts) 未等待該佇列完成就執行 beforeSubmit 並讀取資料。[送出按鈕](frontend-v-nx/components/flowmint/start/StartActionBar.vue) 僅在送出中或上傳中停用。
+
+**2026-12-27 修正**　有 onFieldChange 時，送出前等待 Form.io 延遲事件和連動佇列完成。逾時、連動失敗、表單卸載或送出前檢核期間再次變更時中止送出。移除處理 change 時重設整份 submission 的操作，避免循環觸發事件。
+
+**回歸**　Chrome 搭配模擬送單 API，兩版由 5 改成 12，連按送出各只發出一次請求，總額分別為 24、36。首次輸入 12 立即送出 v1 得 24。計算失敗與等待期間卸載皆未送出。前端 53 項測試通過，含 [5 項新增測試](frontend-v-nx/tests/runtime-script-submit.test.mjs)。A01 核對結果見上方整合驗收。
+
+<a id="new-044"></a>
+
+### NEW-044　附件刪除期間移除表格列，已刪附件仍阻擋送單【P2 建議｜前端已修正，A01 實單通過】
+
+2026-12-27 本機無頭 Chrome 使用專案 Form.io、[起單附件處理](frontend-v-nx/composables/useRuntimeAttachments.ts#L340) 與模擬附件 API。Container 內分別放 DataGrid、EditGrid，各兩列文字及附件。正常上傳、刪除、再上傳、JSON 序列化並重建表單均保留正確資料。後端附件 29 項、前端附件 6 項與欄位權限 4 項通過。
+
+1. 點刪除附件，延遲 API 回應。先移除同一列，等表單 change 更新附件清單後才回傳刪除成功。
+2. 刪第一列時，第二列前移且附件正確，但已刪附件仍標記為 orphaned。刪末列時還會因原欄位已不存在而對 undefined 呼叫 filter。兩種表格共四種組合都殘留已刪附件，再刷新欄位仍未清除。
+3. [送單檢查](frontend-v-nx/composables/useRuntimeSubmit.ts#L47) 遇到 orphaned 會要求先刪除附件。尚未以 A01 實測重複刪除及送單。
+
+**2026-12-27 修正**　附件刪除成功後依目前表單結構重建欄位，按已確認刪除的附件 ID 清除引用與暫存清單。保留未刪除或刪除失敗的附件及清理提示。
+
+**回歸**　無頭 Chrome 分別測試 DataGrid、EditGrid 交錯刪除首列與末列。四種情境均無例外，各送出一次模擬請求，僅含剩餘列及其正確附件 ID。前端 65 項測試與正式建置通過，含 [8 項附件刪除回歸測試](frontend-v-nx/tests/runtime-attachment-delete.test.mjs)。A01 附件綁定、重載及下載通過。
+
+<a id="new-043"></a>
+
+### NEW-043　平行分支退回後重送，主管待辦重複或提前進入下一關【P1｜已修正，A01 實單通過】
+
+2026-12-27 [FmParallelGatewayTest](backend/app/src/test/java/org/qifu/fm/domain/workflow/FmParallelGatewayTest.java) 以補件 → 平行分流（財務、主管）→ 匯合 → 終審建立測試流程。通過 BPMN 設計驗證後，直接呼叫與 [executeAction](backend/app/src/main/java/org/qifu/fm/logic/impl/FmTaskRuntimeLogicServiceImpl.java#L645) 相同的 Flowable 操作，未經完整業務服務、權限及通知。
+
+1. 主管未簽，財務退回補件。主管待辦仍在，補件重送後出現兩筆主管待辦與一筆財務待辦。
+2. 主管已簽並等待匯合，財務退回補件。重送後僅財務核准，終審待辦就與新主管待辦同時出現。
+
+對照組正常核准須等兩人完成才建立唯一終審。兩人均未簽或主管已在匯合處等待時駁回，待辦及執行個體均清空。
+
+**2026-12-27 修正**　[退回處理](backend/app/src/main/java/org/qifu/fm/domain/workflow/FmCorrectionTransition.java) 將分流前補件視為整批重簽。合併平行分支的執行個體（含匯合等待）至唯一補件待辦。若有未完成的加簽、委託、巢狀執行個體，或無法確認補件節點可重新分流至所有現行分支，則拒絕整批退回。單一路徑沿用原有操作。修正不清理既有異常單。
+
+**回歸**　後端 Fm*Test 共 705 項通過，含 8 項平行閘道測試。兩條原始路徑及重複退回後均只產生一筆補件，重送後財務、主管各一筆，當輪全員完成才進終審。加簽、委託及下游目標阻擋測試通過。
+
+**實單驗收**　A01 兩條退回路徑均通過，歷程、通知及流程 ID 見上方整合驗收。
+
+<a id="new-042"></a>
+
+### NEW-042　兩個設計器儲存舊草稿時覆蓋最新主檔說明【P1｜已修正，A01 併發回歸通過】
+
+2026-12-26 A01，使用 tester 在兩個獨立 Chrome 工作階段先後操作，串接實際 API。表單及流程代碼均為 QA_CONC_1798290973297，測試後已停用。這次測的是舊畫面先後送出，未驗證不同帳號或同時抵達後端的請求。
+
+1. A、B 開啟同一草稿，主檔說明為 initial。兩邊分別編輯表單 JavaScript 或流程開始節點名稱。只有 A 將說明改為 A saved。
+2. A 儲存成功，重新查詢確認說明及草稿均更新。B 嘗試發布，save-draft 回傳衝突，未發布，A 的說明仍在。
+3. B 按儲存草稿，update 先成功寫回舊說明，隨後 save-draft 才回傳衝突。B 的修改仍留在畫面。MariaDB 確認兩份主檔說明均恢復 initial，版本仍為 DRAFT，腳本與 BPMN XML 均保留 A draft。
+
+**2026-12-27 修正**　只修改草稿時不寫主檔。同時修改主檔時，兩個設計器將 master 隨 /version/save-draft 一起送出，後端在同一交易中核對草稿所屬租戶及主檔，鎖定主檔並比對載入時的名稱、說明及流程分類與排序。衝突時回滾並保留畫面輸入。單獨呼叫 /update 也必須帶 expectedMaster，舊前端須一併更新並重載。
+
+**回歸**　後端 Fm*Test 708 項、前端 57 項及正式建置通過。[雙連線測試](backend/app/src/test/java/org/qifu/fm/mapper/FmDesignerMasterLockTest.java) 使用 H2 與實際 MyBatis Mapper，確認兩種主檔均會鎖定，另一連線於提交後重新讀到新說明。
+
+**實機驗收**　A01 雙帳號 API 併發、主檔衝突後草稿回滾及正常儲存發布已測。前端保留 B 輸入由 Vue 元件測試驗證。
+
+### 已完成的驗證紀錄
+
+**2026-12-26 第 2 項表單版本相容性**　A01 使用 QA_V_1798291445921。tester 發出兩張 v1 單，fm00830 核准其中一張，另一張保留簽核中。發布表單與流程 v2，刪除 legacy、新增 added，並將 common 從單行文字改為多行文字及更新標籤。
+
+- 真實 API 與 Chrome 申請詳情確認兩張舊單均使用 v1，保留 common、legacy 原值，不顯示 added。另以 QA_V_1798291363911 確認撤回單保留 v1。
+- v2 新單顯示 common、added，不顯示 legacy。多行欄位以唯讀文字區塊呈現，值為 fresh。
+- 測後撤回仍在執行的測試單，停用測試表單與流程。MariaDB 核對主案例依序為 COMPLETED v1、CANCELLED v1、CANCELLED v2，資料內容符合各自版本。
+
+**2026-12-26 A01 延伸測試**　使用 Chrome 與真實 API，測試主檔已停用。
+
+- 第 7 項 QA_RT_1798291113271。原測試綁定的表單已停用，後端拒絕儲存，改綁可用的已發布表單。匯出後將測試草稿還原為空白流程。錯誤流程代碼被拒絕，正確檔案匯入後按儲存才寫入。重載後 BPMN XML、Groovy 綁定、節點表單、節點政策、簽核規則與啟動政策均與原資料相同，再匯出的 JSON 各欄位一致。
+- 第 8 項 QA_JS_1798291157659。以 API 保存草稿腳本，在設計器試跑。數量 3 算出 21，輸入 99 觸發預設的 QA-exception 提示，改為 4 後恢復計算得到 28。重載後再次執行 onFormLoad，輸入 5 得到 35。兩次驗證送出均通過，未正式發單。
+
+2026-12-26 初查，在隔離的 Chrome 頁面編譯並執行兩個 Vue 元件的實際 setup，使用 Form.io 與 bpmn-js，模擬 API、確認對話框及外部腳本橋接。未寫入資料庫或部署版本。以下優先度為本次建議。
+
+**2026-12-26 A01 真實環境回歸**　Chrome、前端建置版、Spring Boot API 與 MariaDB 共同驗證，以下 5 項通過。測試主檔 QA_FORM_40261226、QA_FLOW_40261226 已停用，保留版本紀錄。僅本次本機後端啟用 Groovy 草稿功能。
+
+| 案號 | 實測結果 |
+|---|---|
+| NEW-039 | 流程 v2 只改 qaCode 腳本，切版有提示。取消後儲存並重新開啟，編輯器與 fm_process_system_task 均為 `return [:] // QA39 saved`。未執行或發布腳本。 |
+| NEW-040 表單 | 未存變更阻擋發布。儲存、發布 v1、重載後，名稱與說明符合 MariaDB 紀錄。 |
+| NEW-040 流程 | 未存變更阻擋發布。補齊測試流程的表單綁定與啟動規則後發布 v1，重載及查庫確認名稱、說明與 ADMIN 分類。 |
+| NEW-040 儲存失敗 | 兩個設計器各將送出的 update 名稱改為空值，真實 API 回傳 E。畫面保留輸入，再按發布未送出 save-draft 或 publish。 |
+| NEW-012 | qaReview 在 v1 預覽為 fm00830，切到 v2 草稿立即清除，再查為 fm00610e03，符合 fm_task_assignment_rule。僅測候選人預覽。 |
+
+**2026-12-26 修正後回歸**　NEW-039、NEW-040、NEW-012 已修正，隔離 Chrome 使用模擬 API 複測通過。前端 46 項測試及建置通過，含 [4 項設計器回歸測試](frontend-v-nx/tests/designer-version-guards.test.mjs)。NEW-041 保留現況，待確認跨版比較需求。
+
+**第二輪反證檢查（修正前）**　隔離 Chrome 掛載 Vue 模板，透過按鈕操作實際 Form.io、bpmn-js、Groovy 編輯器及 SweetAlert2。模擬主檔與版本 API，未實際發布。以下確認的是前端行為，沒有證據顯示已保存資料遭覆寫。
+
+| 案號 | 對照與結論 |
+|---|---|
+| NEW-039 | 編輯器套用 v2 後重開確認為 v2，切版無提示，切回成 v1。單改節點名稱則有放棄提示。原元件操作時另出現 Vue Proxy 與 bpmn-js 物件屬性錯誤，僅在記憶體將節點選取改為 shallowRef 後該錯誤消失，腳本切版遺失仍重現。編輯器已提示套用後須儲存，此案限於漏判未儲存變更。 |
+| NEW-040 | 兩個發布確認框都只說明發布後不可修改版本。修改名稱與說明直接發布，未呼叫主檔更新，成功回應後畫面恢復舊值。流程分類由 B 恢復 A 也已重現。缺陷為未提示即丟棄主檔輸入，版本發布是否應一併儲存主檔則屬產品決策。 |
+| NEW-041 | 直接開已發布版顯示 123，草稿試跑輸入 777 再切回同一已發布版，唯讀輸入框顯示 777。跨版沿用已確認，若產品要保留試跑資料作版本比較，應明示資料來源並提供清除選項。 |
+| NEW-012 | 已發布版預覽後，切到草稿仍可見上一版候選人。僅驗證預覽表格，未涉及實際派送。 |
+
+<a id="new-041"></a>
+
+## NEW-041　表單試跑輸入帶到其他版本【P2｜已修正，Chrome 回歸通過】
+
+草稿的數字欄位 amount 輸入 777，切到同名欄位預設為 123 的已發布版本。Form.io submission 與唯讀畫面均為 777。未發現正式單據被改寫。NEW-010 的重設測試未涵蓋切版。
+
+**2026-12-27 修正**　[表單設計器](frontend-v-nx/pages/fm_prog005d0001/components/FormDesigner.vue) 切換版本 OID 時卸載原設計器，清除試跑輸入與主控台紀錄，依目標版本初始化。舊版本延遲完成的預覽不會接管新畫面。同一版本內切換設計與試跑保留輸入，手動重設仍會恢復預設值。
+
+**回歸**　無頭 Chrome 掛載 Vue 與 Form.io，使用模擬 API。草稿 v2 輸入 777，切至設計再回試跑仍為 777。切到已發布 v1 顯示唯讀 123，返回草稿 v2 試跑為 50。前端 67 項測試通過，含 [跨版本預設值與延遲載入測試](frontend-v-nx/tests/form-designer-preview.test.mjs)。A01 實機複測通過。
+
+<a id="new-040"></a>
+
+## NEW-040　兩個設計器直接發布時遺失未存的主檔修改【P1｜已修正】
+
+**修正與複測**　發布前檢查名稱、說明及流程分類，主檔有變更時提示先儲存。Chrome 確認兩個設計器均保留新名稱與說明，未送出發布請求。按儲存後可正常確認發布。流程分類另由元件測試單獨驗證。
+
+**修正前**
+
+編輯表單或流程草稿，修改名稱及說明，流程另改分類，不按儲存就確認發布。[表單發布](frontend-v-nx/pages/fm_prog005d0001/components/FormDesigner.vue#L503) 與[流程發布](frontend-v-nx/pages/fm_prog004d0001/components/ProcessDesignerForm.vue#L1113) 均只送 save-draft 和 publish，兩份請求均未包含上述主檔欄位。模擬成功回傳原主檔後，畫面新名稱及說明消失。後端發布成功時會重讀[表單](backend/app/src/main/java/org/qifu/fm/logic/impl/FmFormDefLogicServiceImpl.java#L248)或[流程](backend/app/src/main/java/org/qifu/fm/logic/impl/FmProcessDefLogicServiceImpl.java#L514)主檔。未實際發布。
+
+驗收應確認有未存主檔時先提示儲存，或明確確認後保存主檔再發布。主檔保存失敗時保留編輯內容並停止發布。另測僅發布版本內容及儲存後發布。
+
+<a id="new-039"></a>
+
+## NEW-039　BPMN 只修改 Groovy 腳本後切換版本，無提示丟失修改【P1｜已修正】
+
+**修正與複測**　開啟草稿時另存節點腳本快照，切版前比對。節點選取使用 shallowRef，避免 Vue 深層代理 bpmn-js 物件。Chrome 確認只改腳本即出現提示，取消仍為 v2，確認放棄後切回為 v1。單改節點名稱也會提示。
+
+**修正前**
+
+開啟含 Groovy 節點的草稿，僅將腳本由 `return [v:1]` 改為 `return [v:2]` 並套用。確認 currentGroovyBindings 已讀到 v2，隨即切至已發布版。確認對話框呼叫 0 次，切回草稿只剩 v1。
+
+[編輯命令](frontend-v-nx/pages/fm_prog004d0001/bpmn/GroovyBindingCommand.ts#L12) 修改節點上的 `$groovyBinding`，腳本不寫入 XML。[換版檢查](frontend-v-nx/pages/fm_prog004d0001/components/ProcessDesignerForm.vue#L757) 比較 XML 與版本物件中的舊設定，未讀取[目前節點腳本](frontend-v-nx/pages/fm_prog004d0001/components/ProcessDesignerForm.vue#L836)。驗收應涵蓋僅改腳本、取消切版保留修改、確認放棄、復原至原值後切版。
+
+<a id="new-038"></a>
+
+## NEW-038　外部發單寫入失敗誤報外部單號重複【已修正，A01 併發回歸通過】
+
+不同外部單號同時收到 409，請求表卻無紀錄。共用寫入服務以目前帳號覆寫建立者，外部請求缺少該稽核身分。發單交易期間以 Client Code 設定稽核身分，結束時還原原有上下文。僅重複鍵例外進入重送與衝突判斷。詳見[實單紀錄](backend/doc/40-簽核流程實測與回歸測試紀錄.md#external-concurrency)。
+
+<a id="new-037"></a>
+
+## NEW-037　外部 API 已驗證金鑰仍被 MVC 要求登入【已修正，A01 實單通過】
+
+6 筆已通過金鑰與 Scope 驗證的請求均於 MVC 階段收到 401。外部路徑改驗證外部認證上下文及端點 Scope，未授權或未知端點仍拒絕。內部路徑保留原登入及程式權限檢查。已加入攔截器測試。
 
 <a id="new-036"></a>
 
@@ -102,15 +479,17 @@ NEW-035 的後續改善。起單、追蹤、待辦、歷史與監控以 ownerAcc
 
 <a id="new-030"></a>
 
-## NEW-030　將全部 140 條 MariaDB CHECK 移至 Java【P0 最高優先｜本機已移轉，待新建庫與加簽回歸】
+## NEW-030　將全部 140 條 MariaDB CHECK 移至 Java【本機驗收完成｜已重新匯入，加簽回歸通過】
 
-**2026-12-23 本機結果**　已用 MariaDB 命令套用[移轉腳本](backend/doc/migrations/2026-12-23-new-030-java-validation.sql)。53 張受影響的表合計仍為 785 筆，CHECK 從 140 降至 0。全部 `fm_*` 表仍有 59 個主鍵、98 個唯一約束、8 個外鍵。674 項 Fm*Test 通過。隔離庫驗證與[回復腳本](backend/doc/rollback/2026-12-23-new-030-java-validation.sql)使用條件見第 41 篇。尚待重新匯出安裝檔、重建測試庫並執行循序與平行加簽回歸。
+**2026-12-23 本機結果**　已用 MariaDB 命令套用[移轉腳本](backend/doc/migrations/2026-12-23-new-030-java-validation.sql)。53 張受影響的表合計仍為 785 筆，CHECK 從 140 降至 0。全部 `fm_*` 表仍有 59 個主鍵、98 個唯一約束、8 個外鍵。674 項 Fm*Test 通過。隔離庫驗證與[回復腳本](backend/doc/rollback/2026-12-23-new-030-java-validation.sql)使用條件見第 41 篇。
+
+**本機結案**　使用者已手動重新匯入 `flowmint`。以 MariaDB 唯讀查核目前 60 張 `fm_*` 基礎表，CHECK 合計 0 條。[A01 實測紀錄](backend/doc/40-簽核流程實測與回歸測試紀錄.md#測試順序)第 5、6 項循序及平行加簽均已通過。本輪不再安排重建資料庫。
 
 **優先處理**　先統一 `fm_task_action.ACTION_TYPE` 的 Java 驗證。[NEW-029](#new-029) 已證實，Java 支援的加簽動作若未同步納入資料庫 CHECK，完成加簽就會回滾。本機補丁已解除該次阻塞，仍需防止日後新增代碼時再次發生。
 
 **盤點範圍**　2026-12-23 在本機 MariaDB 查得 59 張 `fm_` 表，其中 53 張有 CHECK，共 140 條。詳見 [41-MariaDB 檢查限制與 Java 移轉評估](backend/doc/41-MariaDB檢查限制與Java移轉評估.md)，含逐條條件、分類及 Java 對照位置。盤點時流程與簽核歷程均為空，尚未逐項驗證寫入。
 
-**處理順序**
+**原移轉計畫**
 
 1. 優先評估 A 組 9 條可擴充代碼。先涵蓋起單、一般簽核與平行加簽的 21 個歷程代碼，另保留各操作的權限及狀態檢查。
 2. 依序移轉 B 組 14 條流程政策、C 組 23 條狀態、D 組 37 條固定值與 E 組 57 條資料完整性規則。各組均由 Java 驗證。
@@ -464,6 +843,8 @@ NEW-017 與 NEW-010 已完成，本輪結束。其餘 18 項維持暫緩。
 
 ### NEW-009　Data Action 回填失敗仍顯示成功，舊單價留在表單　【暫緩修正】
 
+**2026-12-27 A01 複核**　[WF-04](BUG_AUDIT_NEW_2.md#wf-04-data-action-binding) 使用測試表單綁定 FM_GET_ORG_PATH v1。空白組織 ID 查詢成功但缺少回填值，試跑及正式填單均保留舊組織代碼且狀態停在 RUNNING。未修改程式，維持暫緩。
+
 **特定配置已重現｜暫緩。** useFormioDataActionBridge.ts 的回填失敗分支仍會執行成功回呼。驗證失敗時離開 RUNNING、不觸發成功回呼，正常回填仍只通知一次。範圍限 UI 綁定。
 
 **重現**　表單已有單價 100，查詢另一品項，回應成功但缺少綁定的 unitPrice 欄位。用 Node 執行 useFormDataAction 和 useFormioDataActionBridge 的實際函式，模擬表單、HTTP 回應及通知。
@@ -494,7 +875,13 @@ NEW-017 與 NEW-010 已完成，本輪結束。其餘 18 項維持暫緩。
 
 **驗收**　有未儲存修改時阻止發布並保留輸入，或先完成儲存再發布使用者確認的那一版。
 
-### NEW-012　BPMN 切換流程版本後仍顯示前一版的候選人　【暫緩修正】
+### NEW-012　BPMN 切換流程版本後仍顯示前一版的候選人　【已修正】
+
+**修正與複測**　切版、匯入流程、修改預覽輸入或重新查詢時清除候選人，忽略過期回應。Chrome 確認切回草稿後 oldUser 消失，元件測試確認延遲回應不會重新填入舊資料。
+
+**修正前**
+
+2026-12-26 隔離 Chrome 複測仍可重現。已發布版預覽 API 模擬回傳 oldUser，切至草稿後 resolverPreview 仍保留 oldUser。
 
 **重現**　在舊版預覽看到甲，切換至已改派乙的新版，尚未重新按預覽時查看候選人表格。
 

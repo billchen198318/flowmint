@@ -5,5 +5,8 @@ public record FmFormDefCommand(
         String tenantId,
         String formCode,
         String formName,
-        String description) {
+        String description,
+        ExpectedMaster expectedMaster) {
+
+    public record ExpectedMaster(String formName, String description) {}
 }

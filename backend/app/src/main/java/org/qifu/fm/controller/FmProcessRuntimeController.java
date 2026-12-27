@@ -199,7 +199,7 @@ public class FmProcessRuntimeController extends CoreApiSupport {
 			setDefaultResponseJsonResult(trackingLogicService.withdraw(
 					tenantId, request.processInstanceId(), request.reason()), result);
 		} catch (Exception exception) {
-			exceptionResult(result, exception);
+			workflowError(result, exception, "撤回失敗，請重新整理確認流程狀態，若仍在進行中請再試一次");
 		}
 		return ResponseEntity.ok(result);
 	}
@@ -217,7 +217,7 @@ public class FmProcessRuntimeController extends CoreApiSupport {
 			setDefaultResponseJsonResult(trackingLogicService.cancel(
 					tenantId, request.processInstanceId(), request.reason()), result);
 		} catch (Exception exception) {
-			exceptionResult(result, exception);
+			workflowError(result, exception, "取消失敗，請重新整理確認流程狀態，若仍在進行中請再試一次");
 		}
 		return ResponseEntity.ok(result);
 	}

@@ -80,6 +80,20 @@ const showResponse = (response: any) => {
   return true;
 };
 const emptyFormioSchema = () => ({ display: "form", components: [] as any[] });
+// The Address template already renders children only in manual mode.
+// Omit Form.io's redundant default script from the saved copy.
+const serializeDesignerSchema = (schema: any) => JSON.stringify(schema, (_, value) => {
+  if (value?.type !== "address" || !Array.isArray(value.components)) {
+    return value;
+  }
+  return {
+    ...value,
+    components: value.components.map((field: any) =>
+      field?.customConditional === "show = _.get(instance, 'parent.manualMode', false);"
+        ? { ...field, customConditional: "" }
+        : field),
+  };
+}, 2);
 const normalizeAttachmentComponents = (components: any[] = [], preview = false) => {
   components.forEach((component: any) => {
     if (component.type === "file") {
@@ -248,15 +262,18 @@ const renderDesigner = async ({ preservePreview = true } = {}) => {
   const sequence = ++designerSequence;
   designerLoading.value = true;
   await nextTick();
+  if (sequence !== designerSequence) return;
   if (!designerHost.value || !selectedVersion.value) {
     designerLoading.value = false;
     return;
   }
   detachDataActionBridge?.();
   detachDataActionBridge = null;
-  await detachCustomJavascript?.();
+  const detach = detachCustomJavascript;
   detachCustomJavascript = null;
   runCustomJavascript = null;
+  await detach?.();
+  if (sequence !== designerSequence) return;
   if (!preservePreview) {
     previewSubmission.value = {};
   } else if (designerMode.value === "preview" && designerInstance?.submission?.data) {
@@ -281,34 +298,46 @@ const renderDesigner = async ({ preservePreview = true } = {}) => {
       selectedVersion.value.versionStatus === "DRAFT" &&
       designerMode.value === "design"
     ) {
-      designerInstance = await Formio.builder(designerHost.value, schema, {
+      const builder = await Formio.builder(designerHost.value, schema, {
         noDefaultSubmitButton: true,
         alwaysConfirmComponentRemoval: true,
         builder: {
           basic: { title: "基本元件", weight: 0, default: true },
-          advanced: { title: "進階元件", weight: 10 },
+          advanced: {
+            title: "進階元件",
+            weight: 10,
+            // Form.io groups File under premium, which is disabled below.
+            components: { file: true },
+          },
           data: { title: "資料與 API", weight: 20 },
           resource: false,
           premium: false,
           layout: { title: "版面配置", weight: 30 },
         },
       });
-      designerInstance.on("change", (changedSchema: any) => {
+      if (sequence !== designerSequence) {
+        builder.destroy?.(true);
+        return;
+      }
+      designerInstance = builder;
+      builder.on("change", (changedSchema: any) => {
+        if (sequence !== designerSequence) return;
         if (selectedVersion.value?.versionStatus !== "DRAFT") return;
         normalizeAttachmentComponents(changedSchema.components);
-        selectedVersion.value.schemaContent = JSON.stringify(
-          changedSchema,
-          null,
-          2,
-        );
+        selectedVersion.value.schemaContent = serializeDesignerSchema(changedSchema);
         selectedVersion.value.uiSchemaContent = normalizedUiSchemaContent();
       });
     } else {
-      designerInstance = await Formio.createForm(designerHost.value, schema, {
+      const preview = await Formio.createForm(designerHost.value, schema, {
         readOnly: selectedVersion.value.versionStatus !== "DRAFT",
         noAlerts: true,
         noDefaultSubmitButton: true,
       });
+      if (sequence !== designerSequence) {
+        preview.destroy?.(true);
+        return;
+      }
+      designerInstance = preview;
       if (designerMode.value === "preview" && Object.keys(previewSubmission.value).length) {
         designerInstance.submission = {
           data: cloneSubmissionData(previewSubmission.value),
@@ -323,6 +352,10 @@ const renderDesigner = async ({ preservePreview = true } = {}) => {
         versionNo: selectedVersion.value.versionNo,
         mode: "DESIGNER_PREVIEW",
       });
+      if (sequence !== designerSequence) {
+        await scriptRuntime.detach?.();
+        return;
+      }
       detachCustomJavascript = scriptRuntime.detach;
       runCustomJavascript = scriptRuntime.run;
       detachDataActionBridge = attachDataActionBridge(
@@ -333,7 +366,7 @@ const renderDesigner = async ({ preservePreview = true } = {}) => {
       );
     }
   } catch (error: any) {
-    toast.error(error?.message || "載入 Form.io 設計器失敗");
+    if (sequence === designerSequence) toast.error(error?.message || "載入 Form.io 設計器失敗");
   } finally {
     if (sequence === designerSequence) designerLoading.value = false;
   }
@@ -344,12 +377,14 @@ const resetPreview = async () => {
 };
 const validatePreview = async () => {
   if (!designerInstance) return;
+  const sequence = designerSequence;
   if (!designerInstance.checkValidity(null, true)) {
     toast.warning("請完成表單必填欄位");
     return;
   }
   try {
     const result = await runCustomJavascript?.("beforeSubmit");
+    if (sequence !== designerSequence) return;
     if (result === false || (result && result.valid === false)) {
       toast.warning(result?.message || "表單送出前檢核未通過");
       return;
@@ -374,7 +409,7 @@ const syncSchemaFromDesigner = () => {
   const schema =
     designerInstance?.form ||
     parseFormioSchema(selectedVersion.value.schemaContent);
-  selectedVersion.value.schemaContent = JSON.stringify(schema, null, 2);
+  selectedVersion.value.schemaContent = serializeDesignerSchema(schema);
   selectedVersion.value.uiSchemaContent = normalizedUiSchemaContent();
   return true;
 };
@@ -388,11 +423,25 @@ const setDesignerMode = (mode: "design" | "preview" | "javascript") => {
   void renderDesigner();
 };
 const selectVersion = (version: any) => {
+  const changed = selectedVersion.value?.oid !== version?.oid;
+  if (changed) {
+    destroyDesigner();
+    previewSubmission.value = {};
+    clearConsole();
+  }
   selectedVersion.value = version;
   designerMode.value = version?.versionStatus === "DRAFT" ? "design" : "preview";
-  void renderDesigner();
+  void renderDesigner({ preservePreview: !changed });
 };
+const masterState = (value: any) => ({
+  formName: value.formName ?? null,
+  description: value.description ?? null,
+});
+let savedMasterState = masterState({});
+const masterChanged = () =>
+  JSON.stringify(masterState(form.value)) !== JSON.stringify(savedMasterState);
 const apply = (value: any) => {
+  savedMasterState = masterState(value);
   form.value = value;
   selectVersion(
     value.versions?.find((item: any) => item.versionStatus === "DRAFT") ||
@@ -443,7 +492,7 @@ const save = async () => {
   if (!validateMaster()) return;
   if (!syncSchemaFromDesigner()) return;
   showLoading();
-  let masterSaved = false;
+
   try {
     const draft =
       selectedVersion.value?.versionStatus === "DRAFT"
@@ -456,37 +505,32 @@ const save = async () => {
               selectedVersion.value.customScriptContent || "",
           }
         : null;
-    let response = await post(props.edit ? "/update" : "/save", form.value);
+    const master = {
+      oid: form.value.oid,
+      tenantId: form.value.tenantId,
+      formCode: form.value.formCode,
+      ...masterState(form.value),
+      expectedMaster: savedMasterState,
+    };
+    const response = !props.edit
+      ? await post("/save", form.value)
+      : draft
+        ? await post("/version/save-draft", {
+            ...draft,
+            master: masterChanged() ? master : undefined,
+          })
+        : await post("/update", master);
     checkFields.value = response.data?.checkFields || {};
-    if (!responseOk(response)) {
-      showResponse(response);
-      return;
-    }
-    masterSaved = true;
+    if (!showResponse(response)) return;
     if (!props.edit) {
-      showResponse(response);
       router.push(
         PageConstants.frontendNamespace + "/edit/" + response.data.value.oid,
       );
       return;
     }
-    if (draft) {
-      response = await post("/version/save-draft", draft);
-      if (!responseOk(response)) {
-        toast.warning(
-          `表單主檔已儲存，但草稿未儲存：${escapeQifuHtmlMsg(response.data?.message || "操作失敗")}。編輯內容仍保留在畫面上。`,
-        );
-        return;
-      }
-    }
-    showResponse(response);
     apply(response.data.value);
   } catch (error: any) {
-    toast.error(
-      masterSaved && props.edit
-        ? `表單主檔已儲存，但草稿未儲存：${error?.message || "請求失敗"}。編輯內容仍保留在畫面上。`
-        : error?.message || "儲存表單失敗",
-    );
+    toast.error(error?.message || "儲存表單失敗");
   } finally {
     hideLoading();
   }
@@ -499,6 +543,17 @@ const createVersion = async () => {
   } finally {
     hideLoading();
   }
+};
+const confirmPublish = () => {
+  if (masterChanged()) {
+    toast.warning("基本資料有未儲存的變更，請先按「儲存」再發布。");
+    return;
+  }
+  return confirmFire(
+    "發布後此版本不可修改，確定發布？",
+    publish,
+    selectedVersion.value.oid,
+  );
 };
 const publish = async () => {
   if (selectedVersion.value?.versionStatus !== "DRAFT") return;
@@ -785,6 +840,7 @@ onBeforeUnmount(destroyDesigner);
           </div>
           <div
             v-show="designerMode !== 'javascript'"
+            :key="selectedVersion.oid"
             ref="designerHost"
             class="formio-designer"
           ></div>
@@ -908,13 +964,7 @@ onBeforeUnmount(destroyDesigner);
             v-if="selectedVersion.versionStatus === 'DRAFT'"
             type="button"
             class="btn btn-success"
-            @click="
-              confirmFire(
-                '發布後此版本不可修改，確定發布？',
-                publish,
-                selectedVersion.oid,
-              )
-            "
+            @click="confirmPublish"
           >
             <i class="bi bi-cloud-upload"></i> 發布草稿
           </button>

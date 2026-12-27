@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.qifu.base.exception.ServiceException;
 import org.qifu.base.model.DefaultResult;
+import org.qifu.base.util.UserLocalUtils;
 import org.qifu.fm.dto.command.FmProcessSubmitCommand;
 import org.qifu.fm.dto.external.FmExternalRequestSubmitRequest;
 import org.qifu.fm.dto.view.FmProcessSubmitView;
@@ -57,6 +58,19 @@ class FmExternalSubmitTransactionTest {
     @AfterEach
     void clearContext() {
         FmExternalApiContext.clear();
+    }
+
+    @Test
+    void stampsClientAndRestoresAuditContextOnNonDuplicateFailure() throws Exception {
+        var service = service();
+        var previous = UserLocalUtils.getUserInfo();
+        when(requests.insert(any(FmApiRequest.class))).thenAnswer(call -> {
+            assertEquals("CLIENT", UserLocalUtils.getUserInfo().getUserId());
+            throw new org.springframework.dao.DataIntegrityViolationException("missing field");
+        });
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                () -> service.submit(OffsetDateTime.now(), request(), "key"));
+        assertEquals(previous, UserLocalUtils.getUserInfo());
     }
 
     @Test

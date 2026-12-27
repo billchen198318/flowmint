@@ -49,26 +49,33 @@ public class FmFormDesignValidator {
     }
 
     private void collectBindingPaths(JsonNode components, Set<String> fields, String parent) {
+        collectFieldPaths(components, fields, parent, false);
+    }
+
+    private void collectFieldPaths(JsonNode components, Set<String> fields, String parent,
+            boolean forConditions) {
         for (JsonNode component : components) {
             String type = component.path("type").asString("");
-            if (Set.of("datagrid", "editgrid").contains(type)) {
+            boolean grid = Set.of("datagrid", "editgrid").contains(type);
+            if (grid && !forConditions) {
                 continue;
             }
             String key = component.path("key").asString("");
             String path = parent.isEmpty() ? key : parent + "." + key;
-            if (!key.isBlank() && component.path("input").asBoolean(true)
-                    && !isLayout(type) && !"button".equals(type)
-                    && !"container".equals(type)) {
+            boolean bindingField = component.path("input").asBoolean(true)
+                    && !"button".equals(type) && !"container".equals(type);
+            if (!type.isBlank() && !key.isBlank() && !isLayout(type) && (forConditions || bindingField)) {
                 fields.add(path);
             }
-            String childParent = "container".equals(type) ? path : parent;
-            collectBindingPaths(component.path("components"), fields, childParent);
+            boolean ownsData = "container".equals(type) || grid || (forConditions && "address".equals(type));
+            String childParent = ownsData ? path : parent;
+            collectFieldPaths(component.path("components"), fields, childParent, forConditions);
             for (JsonNode column : component.path("columns")) {
-                collectBindingPaths(column.path("components"), fields, childParent);
+                collectFieldPaths(column.path("components"), fields, childParent, forConditions);
             }
             for (JsonNode row : component.path("rows")) {
                 for (JsonNode cell : row) {
-                    collectBindingPaths(cell.path("components"), fields, childParent);
+                    collectFieldPaths(cell.path("components"), fields, childParent, forConditions);
                 }
             }
         }
@@ -80,7 +87,9 @@ public class FmFormDesignValidator {
                 || !schema.path("components").isArray()) {
             throw invalid("發布只允許 Form.io Schema；請先以表單設計器轉換舊 JSON Schema");
         }
-        rejectUnsupportedValidation(schema.path("components"), "components");
+        Set<String> paths = new HashSet<>();
+        collectFieldPaths(schema.path("components"), paths, "", true);
+        rejectUnsupportedValidation(schema.path("components"), "components", paths);
     }
 
     public void validateTaskActionHookSources(JsonNode schema, JsonNode hooks)
@@ -114,11 +123,24 @@ public class FmFormDesignValidator {
         }
     }
 
-    private void rejectUnsupportedValidation(JsonNode components, String path)
+    private void checkConditionSource(JsonNode source, String path, Set<String> paths)
+            throws ServiceException {
+        String key = source.asString("");
+        if (!key.isBlank() && !paths.contains(key)) {
+            throw invalid(path + " 顯示條件指向不存在的欄位：" + key);
+        }
+    }
+
+    private void rejectUnsupportedValidation(JsonNode components, String path, Set<String> paths)
             throws ServiceException {
         int index = 0;
         for (JsonNode component : components) {
             String componentPath = path + "[" + index++ + "]";
+            JsonNode conditional = component.path("conditional");
+            checkConditionSource(conditional.path("when"), componentPath, paths);
+            for (JsonNode condition : conditional.path("conditions")) {
+                checkConditionSource(condition.path("component"), componentPath, paths);
+            }
             if ("file".equals(component.path("type").asString())) {
                 validateAttachmentFileTypes(component.path("fileTypes"), componentPath);
                 validateAttachmentFileSize(component.path("fileMaxSize"), componentPath);
@@ -139,15 +161,15 @@ public class FmFormDesignValidator {
                 }
             }
             rejectUnsupportedValidation(component.path("components"),
-                    componentPath + ".components");
+                    componentPath + ".components", paths);
             for (JsonNode column : component.path("columns")) {
                 rejectUnsupportedValidation(column.path("components"),
-                        componentPath + ".columns.components");
+                        componentPath + ".columns.components", paths);
             }
             for (JsonNode row : component.path("rows")) {
                 for (JsonNode cell : row) {
                     rejectUnsupportedValidation(cell.path("components"),
-                            componentPath + ".rows.components");
+                            componentPath + ".rows.components", paths);
                 }
             }
         }
@@ -203,6 +225,11 @@ public class FmFormDesignValidator {
 
     private void validateComponents(JsonNode components, Set<String> keys,
             Set<String> buttonEvents, String path) throws ServiceException {
+        validateComponents(components, keys, buttonEvents, path, false);
+    }
+
+    private void validateComponents(JsonNode components, Set<String> keys,
+            Set<String> buttonEvents, String path, boolean tabPages) throws ServiceException {
         if (!components.isArray()) {
             throw invalid(path + " 必須是陣列");
         }
@@ -213,6 +240,13 @@ public class FmFormDesignValidator {
                 throw invalid(componentPath + " 必須是物件");
             }
             String type = component.path("type").asString("");
+            // Form.io tab pages wrap components without declaring a component type.
+            if (tabPages && !component.has("type") && component.path("components").isArray()) {
+                rejectExecutableConfiguration(component, componentPath);
+                validateNested(component, keys, buttonEvents, componentPath);
+                index++;
+                continue;
+            }
             if (StringUtils.isBlank(type)) {
                 throw invalid(componentPath + " 缺少 type");
             }
@@ -236,7 +270,7 @@ public class FmFormDesignValidator {
             Set<String> buttonEvents, String path) throws ServiceException {
         if (component.has("components")) {
             validateComponents(component.path("components"), keys, buttonEvents,
-                    path + ".components");
+                    path + ".components", "tabs".equals(component.path("type").asString("")));
         }
         int columnIndex = 0;
         for (JsonNode column : component.path("columns")) {

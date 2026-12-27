@@ -95,6 +95,15 @@ public class FmTaskFieldPolicyValidator {
         if (java.util.Objects.deepEquals(currentValue, submittedValue)) {
             return true;
         }
+        // Groovy may store 1E+2 while the browser submits the same JSON number as 100.
+        if (currentValue instanceof Number current && submittedValue instanceof Number submitted) {
+            try {
+                return new java.math.BigDecimal(current.toString())
+                        .compareTo(new java.math.BigDecimal(submitted.toString())) == 0;
+            } catch (NumberFormatException invalidNumber) {
+                return false;
+            }
+        }
         List<String> currentAttachments = attachmentIds(currentValue);
         List<String> submittedAttachments = attachmentIds(submittedValue);
         return currentAttachments != null

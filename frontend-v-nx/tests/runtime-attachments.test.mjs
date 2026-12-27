@@ -2,6 +2,35 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { hydrateAttachmentFields, useRuntimeAttachments } from "../composables/useRuntimeAttachments.ts";
 
+for (const type of ["datagrid", "editgrid"]) {
+  test(type + " nested attachment follows its row after deletion and reload", () => {
+    const schema = { components: [{ type: "container", key: "box", components: [
+      { type, key: "items", components: [{ type: "file", key: "proof" }] },
+    ] }] };
+    const data = { box: { items: [
+      { note: "first", proof: ["a"] }, { note: "second", proof: ["b"] },
+    ] } };
+    const files = ["a", "b"].map(attachmentId => ({ fieldKey: "proof", attachmentId }));
+    const runtime = useRuntimeAttachments({ getFormInstance: () => ({ submission: { data } }) });
+    runtime.prepareAttachmentFields(schema);
+    runtime.refreshAttachmentFields();
+    files.forEach((file, index) => {
+      runtime.attachmentFiles.value[`box.items.${index}.proof`] = [file];
+    });
+    data.box.items.shift();
+    runtime.refreshAttachmentFields();
+    assert.deepEqual(runtime.attachmentFiles.value["box.items.0.proof"], [files[1]]);
+    // No delete request was sent, so the removed row's upload still needs cleanup.
+    assert.deepEqual(runtime.attachmentFiles.value["orphan:a"], [files[0]]);
+    const saved = JSON.parse(JSON.stringify(data));
+    const result = hydrateAttachmentFields(saved, schema.components, files);
+    assert.equal(result.box.items.length, 1);
+    assert.equal(result.box.items[0].note, "second");
+    assert.deepEqual(result.box.items[0].proof.map(file => file.url), ["#flowmint-attachment-b"]);
+    assert.deepEqual(saved.box.items[0].proof, ["b"]);
+  });
+}
+
 test("request details preserve textarea values and hydrate only referenced table files", () => {
   const data = { purpose: "test", files: ["a"] };
   const result = hydrateAttachmentFields(data, [

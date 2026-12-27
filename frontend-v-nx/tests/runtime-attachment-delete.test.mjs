@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import vm from "node:vm";
+import { transform } from "esbuild";
+import { ref } from "vue";
+
+const source = await readFile(new URL("../composables/useRuntimeAttachments.ts", import.meta.url), "utf8");
+const { code } = await transform(source, {
+  loader: "ts", format: "cjs",
+  define: { "import.meta.env.VITE_SUCCESS_FLAG": '"Y"' },
+});
+
+function fixture(type) {
+  const request = Promise.withResolvers();
+  const warnings = [];
+  const sandbox = {
+    module: { exports: {} },
+    require: () => ({ ref, toast: { warning: message => warnings.push(message) } }),
+    useApi: () => request.promise,
+  };
+  vm.runInNewContext(code, sandbox);
+  const items = [{ proof: ["a"] }, { proof: ["b", "c"] }];
+  const runtime = sandbox.module.exports.useRuntimeAttachments({
+    tenantId: ref("QA"),
+    getFormInstance: () => ({ submission: { data: { items } } }),
+  });
+  runtime.prepareAttachmentFields({ components: [
+    { type, key: "items", components: [{ type: "file", key: "proof" }] },
+  ] });
+  runtime.uploadSessionId.value = "session";
+  runtime.refreshAttachmentFields();
+  const files = runtime.attachmentFiles;
+  items.forEach((row, index) => {
+    files.value[`items.${index}.proof`] = row.proof.map(attachmentId => ({ attachmentId }));
+  });
+  const remove = index => {
+    const field = runtime.attachmentFields.value[index];
+    return runtime.deleteAttachment(field, files.value[field.stateKey][0]);
+  };
+  const ids = () => Object.values(files.value).flat().map(file => file.attachmentId).sort();
+  return { runtime, items, request, remove, ids, warnings };
+}
+
+for (const type of ["datagrid", "editgrid"]) {
+  for (const index of [0, 1]) {
+    test(`${type} removes only the confirmed file after row ${index} disappears`, async () => {
+      const { runtime, items, request, remove, ids } = fixture(type);
+      const pending = remove(index);
+      items.splice(index, 1);
+      runtime.refreshAttachmentFields();
+      request.resolve({ success: "Y" });
+      await pending;
+      runtime.refreshAttachmentFields();
+      assert.deepEqual(items[0].proof, index === 0 ? ["b", "c"] : ["a"]);
+      assert.deepEqual(ids(), index === 0 ? ["b", "c"] : ["a", "c"]);
+      const orphans = Array.from(runtime.attachmentFields.value)
+        .filter(field => field.orphaned).map(field => field.stateKey);
+      assert.deepEqual(orphans, index === 0 ? [] : ["orphan:c"]);
+    });
+  }
+
+  test(type + " resolves the current row even before the next change event", async () => {
+    const { items, request, remove, ids } = fixture(type);
+    const pending = remove(1);
+    items.reverse();
+    request.resolve({ success: "Y" });
+    await pending;
+    assert.deepEqual(Array.from(items[0].proof), ["c"]);
+    assert.deepEqual(items[1].proof, ["a"]);
+    assert.deepEqual(ids(), ["a", "c"]);
+  });
+
+  test(type + " failed delete keeps the cleanup prompt", async () => {
+    const { runtime, items, request, remove, ids, warnings } = fixture(type);
+    const pending = remove(0);
+    items.shift();
+    runtime.refreshAttachmentFields();
+    request.resolve({ success: "N", message: "failed" });
+    await pending;
+    assert.deepEqual(warnings, ["failed"]);
+    assert.deepEqual(ids(), ["a", "b", "c"]);
+    assert.equal(runtime.attachmentFields.value.at(-1).stateKey, "orphan:a");
+  });
+}

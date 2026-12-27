@@ -30,6 +30,17 @@ class FmTaskFieldPolicyValidatorTest {
     }
 
     @Test
+    void readOnlyGroovyTotalAcceptsEquivalentJsonNumbersOnly() {
+        String policy = "{\"default\":\"READ\",\"fields\":{\"amount\":\"EDIT\"}}";
+        Map<String, Object> stored = Map.of("amount", 50.0, "total", 1E+2);
+        assertDoesNotThrow(() -> validator.validateChanges(policy, stored, Map.of("amount", 25, "total", 100)));
+        for (Object changed : List.of("100", 101, new java.math.BigDecimal("100.000000000000001"))) {
+            assertThrows(ServiceException.class, () -> validator.validateChanges(
+                    policy, stored, Map.of("amount", 25, "total", changed)));
+        }
+    }
+
+    @Test
     void rejectsInvalidPolicy() {
         assertThrows(ServiceException.class,
                 () -> validator.validateConfiguration(

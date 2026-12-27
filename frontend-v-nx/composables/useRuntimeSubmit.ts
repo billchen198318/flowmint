@@ -57,6 +57,9 @@ export const useRuntimeSubmit = (options: RuntimeSubmitOptions) => {
     const scriptRunner = options.getScriptRunner();
     try {
       const validation = await scriptRunner?.("beforeSubmit");
+      if (formInstance !== options.getFormInstance()
+          || selectedForm !== options.selectedForm.value
+          || scriptRunner !== options.getScriptRunner()) return;
       if (validation === false || (validation && validation.valid === false)) {
         toast.warning(validation?.message || "表單送出前檢核未通過");
         return;

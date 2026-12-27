@@ -243,9 +243,25 @@ public class FmProcessDefLogicServiceImpl implements IFmProcessDefLogicService {
     @Transactional(readOnly = false, rollbackFor = Exception.class)
     public DefaultResult<FmProcessDefView> update(FmProcessDefCommand command)
             throws ServiceException {
-        FmProcessDef processDef = processDefService.selectByPrimaryKey(command.oid())
-                .getValueEmptyThrowMessage();
+        updateMaster(command, null);
+        return load(command.oid(), BaseSystemMessage.updateSuccess());
+    }
+
+    private void updateMaster(FmProcessDefCommand command, FmProcessVersion draft) throws ServiceException {
+        FmProcessDef processDef = processDefService.selectForUpdate(command.oid());
+        if (processDef == null) {
+            throw new ServiceException(BaseSystemMessage.dataNoExist());
+        }
         tenantAccessGuard.requireAccess(processDef.getTenantId());
+        if (draft != null && (!draft.getTenantId().equals(processDef.getTenantId())
+                || !draft.getProcessDefId().equals(processDef.getProcessDefId()))) {
+            throw new ServiceException("流程草稿與主檔不符");
+        }
+        var current = new FmProcessDefCommand.ExpectedMaster(processDef.getProcessName(),
+                processDef.getCategory(), processDef.getProcessSortOrder(), processDef.getDescription());
+        if (!current.equals(command.expectedMaster())) {
+            throw new ServiceException("流程主檔已被修改，請重新載入後再儲存");
+        }
         if (!processDef.getTenantId().equals(command.tenantId())) {
             throw new ServiceException("不可變更流程所屬 Tenant");
         }
@@ -261,7 +277,6 @@ public class FmProcessDefLogicServiceImpl implements IFmProcessDefLogicService {
         processDef.setProcessSortOrder(normalizeSortOrder(command.processSortOrder()));
         processDef.setDescription(command.description());
         processDefService.update(processDef);
-        return load(processDef.getOid(), BaseSystemMessage.updateSuccess());
     }
 
     @Override
@@ -309,6 +324,9 @@ public class FmProcessDefLogicServiceImpl implements IFmProcessDefLogicService {
         version.setBpmnXml(command.bpmnXml());
         version.setBpmnSha256(sha256(command.bpmnXml()));
         processVersionService.update(version);
+        if (command.master() != null) {
+            updateMaster(command.master(), version);
+        }
         return loadByBusinessId(version.getTenantId(), version.getProcessDefId(),
                 BaseSystemMessage.updateSuccess());
     }

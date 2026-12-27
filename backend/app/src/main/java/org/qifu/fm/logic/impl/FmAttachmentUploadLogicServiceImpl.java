@@ -12,6 +12,7 @@ import java.util.UUID;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
 import org.qifu.base.exception.ServiceException;
+import org.qifu.fm.domain.attachment.FmAttachmentLimits;
 import org.qifu.base.model.DefaultResult;
 import org.qifu.base.model.YesNoKeyProvide;
 import org.qifu.core.util.UserUtils;
@@ -109,7 +110,7 @@ public class FmAttachmentUploadLogicServiceImpl
     @Override
     @Transactional(rollbackFor = Exception.class)
     public DefaultResult<FmAttachmentUploadView> upload(
-            String tenantId, String sessionId, String fieldKey, MultipartFile file)
+            String tenantId, String sessionId, String fieldKey, List<String> rowAttachmentIds, MultipartFile file)
             throws ServiceException {
         String account = currentAccount(tenantId);
         FmAttachmentUploadSession session = requireSession(tenantId, sessionId, account);
@@ -117,8 +118,7 @@ public class FmAttachmentUploadLogicServiceImpl
         validateUploadRate(tenantId, account);
         AttachmentRule rule = attachmentRule(session, fieldKey);
         validateUpload(fieldKey, file, rule);
-        validateFileCount(tenantId, sessionId, fieldKey, rule.maxFiles());
-        validateTotalSize(tenantId, sessionId, fieldKey, file.getSize(), rule.maxTotalSize());
+        validateCapacity(tenantId, sessionId, fieldKey, rowAttachmentIds, file.getSize(), rule);
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             throw new IllegalStateException("附件上傳必須在資料庫交易中執行");
         }
@@ -270,7 +270,7 @@ public class FmAttachmentUploadLogicServiceImpl
                 || !extensionMatchesContentType(extension, contentType)) {
             throw new ServiceException("附件格式或 Content-Type 不在允許範圍內");
         }
-        if (file.getSize() > rule.maxFileSize()) {
+        if (file.getSize() > rule.limits().fileBytes()) {
             throw new ServiceException("附件大小超過此欄位設定上限");
         }
     }
@@ -305,28 +305,14 @@ public class FmAttachmentUploadLogicServiceImpl
         FmFormVersion version = findFormVersion(
                 session.getTenantId(), session.getFormId(), session.getFormVersionNo());
         try {
-            JsonNode component = findComponent(
-                    objectMapper.readTree(version.getSchemaContent()).path("components"), fieldKey);
+            var match = findComponent(
+                    objectMapper.readTree(version.getSchemaContent()).path("components"), fieldKey, false);
+            JsonNode component = match == null ? null : match.component();
             if (component == null || !"file".equals(component.path("type").asString())) {
                 throw new ServiceException("指定欄位不是此表單版本的附件元件");
             }
             Set<String> extensions = configuredExtensions(component.path("fileTypes"));
-            long maximum = configuredMaximumSize(component.path("fileMaxSize").asString(""));
-            int maxFiles = component.path("maxNumberOfFiles").asInt(
-                    component.path("multiple").asBoolean(false) ? 10 : 1);
-            if (!component.path("multiple").asBoolean(false)) {
-                maxFiles = Math.min(maxFiles, 1);
-            }
-            if (maxFiles < 1 || maxFiles > 20) {
-                throw new ServiceException("附件數量設定必須介於 1 至 20");
-            }
-            long maximumTotal = configuredMaximumSize(
-                    component.path("flowmintMaxTotalSize").asString(
-                            Math.min(maximum * maxFiles, 50L * 1024L * 1024L) + ""));
-            if (maximumTotal < maximum || maximumTotal > 50L * 1024L * 1024L) {
-                throw new ServiceException("附件總容量上限不得小於單檔上限且不可超過 50MB");
-            }
-            return new AttachmentRule(extensions, maximum, maxFiles, maximumTotal);
+            return new AttachmentRule(extensions, FmAttachmentLimits.from(component), match.grid());
         } catch (ServiceException exception) {
             throw exception;
         } catch (RuntimeException exception) {
@@ -334,18 +320,20 @@ public class FmAttachmentUploadLogicServiceImpl
         }
     }
 
-    private JsonNode findComponent(JsonNode components, String fieldKey) {
+    private ComponentMatch findComponent(JsonNode components, String fieldKey, boolean grid) {
         for (JsonNode component : components) {
-            if (fieldKey.equals(component.path("key").asString())) return component;
-            JsonNode found = findComponent(component.path("components"), fieldKey);
+            if (fieldKey.equals(component.path("key").asString())) return new ComponentMatch(component, grid);
+            String type = component.path("type").asString("");
+            boolean nested = grid || "datagrid".equals(type) || "editgrid".equals(type);
+            var found = findComponent(component.path("components"), fieldKey, nested);
             if (found != null) return found;
             for (JsonNode column : component.path("columns")) {
-                found = findComponent(column.path("components"), fieldKey);
+                found = findComponent(column.path("components"), fieldKey, nested);
                 if (found != null) return found;
             }
             for (JsonNode row : component.path("rows")) {
                 for (JsonNode cell : row) {
-                    found = findComponent(cell.path("components"), fieldKey);
+                    found = findComponent(cell.path("components"), fieldKey, nested);
                     if (found != null) return found;
                 }
             }
@@ -379,50 +367,34 @@ public class FmAttachmentUploadLogicServiceImpl
         return Set.copyOf(configured);
     }
 
-    private long configuredMaximumSize(String value) throws ServiceException {
-        if (StringUtils.isBlank(value)) return 8L * 1024L * 1024L;
-        String normalized = value.trim().toUpperCase(Locale.ROOT).replace(" ", "");
-        try {
-            if (normalized.endsWith("MB")) {
-                return Long.parseLong(Strings.CS.removeEnd(normalized, "MB")) * 1024L * 1024L;
-            }
-            if (normalized.endsWith("KB")) {
-                return Long.parseLong(Strings.CS.removeEnd(normalized, "KB")) * 1024L;
-            }
-            return Long.parseLong(normalized);
-        } catch (NumberFormatException exception) {
-            throw new ServiceException("附件大小設定格式錯誤，請使用 KB 或 MB");
-        }
-    }
-
-    private void validateFileCount(
-            String tenantId, String sessionId, String fieldKey, int maximum)
-            throws ServiceException {
-        Map<String, Object> parameters = new HashMap<>();
+    private void validateCapacity(String tenantId, String sessionId, String fieldKey,
+            List<String> rowAttachmentIds, long incomingSize, AttachmentRule rule) throws ServiceException {
+        var parameters = new HashMap<String, Object>();
         parameters.put("tenantId", tenantId);
         parameters.put("uploadSessionId", sessionId);
         parameters.put("fieldKey", fieldKey);
         parameters.put("fileStatus", "TEMPORARY");
-        if (fileService.count(parameters) >= maximum) {
-            throw new ServiceException("附件數量已達此欄位設定上限");
+        var files = fileService.selectListByParams(parameters).getValue();
+        long total = incomingSize;
+        long rowSize = incomingSize;
+        var ids = new java.util.HashSet<String>();
+        if (rule.grid() && rowAttachmentIds != null) {
+            ids.addAll(rowAttachmentIds);
+            if (ids.size() != rowAttachmentIds.size()) throw new ServiceException("同列附件 ID 重複");
         }
-    }
-
-    private void validateTotalSize(
-            String tenantId, String sessionId, String fieldKey,
-            long incomingSize, long maximum) throws ServiceException {
-        Map<String, Object> parameters = new HashMap<>();
-        parameters.put("tenantId", tenantId);
-        parameters.put("uploadSessionId", sessionId);
-        parameters.put("fieldKey", fieldKey);
-        parameters.put("fileStatus", "TEMPORARY");
-        long currentSize = fileService.selectListByParams(parameters).getValue().stream()
-                .map(FmAttachmentUploadFile::getFileSize)
-                .filter(java.util.Objects::nonNull)
-                .mapToLong(Long::longValue)
-                .sum();
-        if (currentSize + incomingSize > maximum) {
-            throw new ServiceException("附件總容量超過此欄位設定上限");
+        int count = ids.size() + 1;
+        for (var existing : files) {
+            total += existing.getFileSize();
+            if (ids.remove(existing.getAttachmentId())) rowSize += existing.getFileSize();
+        }
+        if (!ids.isEmpty()) throw new ServiceException("同列附件不屬於目前上傳批次或欄位");
+        if (rule.grid()) {
+            if (files.size() >= FmAttachmentLimits.MAX_COUNT || total > FmAttachmentLimits.MAX_BYTES) {
+                throw new ServiceException("此表格附件欄位所有列合計不可超過 20 件或 50MB");
+            }
+            rule.limits().validate(count, rowSize);
+        } else {
+            rule.limits().validate(files.size() + 1, total);
         }
     }
 
@@ -505,10 +477,8 @@ public class FmAttachmentUploadLogicServiceImpl
                 .findFirst().orElseThrow(() -> new ServiceException("找不到表單版本"));
     }
 
-    private record AttachmentRule(
-            Set<String> extensions,
-            long maxFileSize,
-            int maxFiles,
-            long maxTotalSize) {
+    private record ComponentMatch(JsonNode component, boolean grid) {}
+
+    private record AttachmentRule(Set<String> extensions, FmAttachmentLimits limits, boolean grid) {
     }
 }

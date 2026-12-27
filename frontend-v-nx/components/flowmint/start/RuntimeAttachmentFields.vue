@@ -30,7 +30,10 @@ defineEmits<{
       >
       <div v-if="!field.orphaned" class="form-text">
         單檔上限 {{ field.fileMaxSize || "8MB" }}；最多
-        {{ field.maxNumberOfFiles || (field.multiple ? 10 : 1) }} 個。
+        {{ field.multiple ? field.maxNumberOfFiles || 10 : 1 }} 個。
+        <span v-if="field.path.some((part: unknown) => typeof part === 'number')">
+          件數與容量限制按列計算，同欄所有列合計最多 20 件、50 MB。
+        </span>
       </div>
       <ul v-if="files[field.stateKey]?.length" class="list-group mt-2">
         <li

@@ -39,6 +39,35 @@ class FmAttachmentBindingServiceTest {
     Path temporaryDirectory;
 
     @Test
+    void verifiesCountAndBytesPerSubmittedGridRow() throws Exception {
+        var binding = new FmAttachmentBindingService(null, null, new ObjectMapper());
+        var sizes = Map.of("proof\u0000A", 700L, "proof\u0000B", 600L, "proof\u0000C", 424L);
+        for (String grid : List.of("datagrid", "editgrid")) {
+            String schema = """
+                    {"components":[{"type":"%s","key":"rows","components":[
+                      {"type":"file","key":"proof","fileMaxSize":"1KB","flowmintMaxTotalSize":"1KB",
+                       "multiple":false,"maxNumberOfFiles":2}]}]}
+                    """.formatted(grid);
+            var separate = Map.<String, Object>of("rows", List.of(
+                    Map.of("proof", List.of("A")), Map.of("proof", List.of("B"))));
+            assertEquals(2, binding.submittedFiles(schema, separate, sizes).size());
+            var combined = Map.<String, Object>of("rows", List.of(Map.of("proof", List.of("A", "B"))));
+            var count = assertThrows(org.qifu.base.exception.ServiceException.class,
+                    () -> binding.submittedFiles(schema, combined, sizes));
+            assertTrue(count.getMessage().contains("數量"));
+            String multiple = schema.replace("false", "true");
+            var bytes = assertThrows(org.qifu.base.exception.ServiceException.class,
+                    () -> binding.submittedFiles(multiple, combined, sizes));
+            assertTrue(bytes.getMessage().contains("總容量"));
+            assertEquals(2, binding.submittedFiles(multiple,
+                    Map.of("rows", List.of(Map.of("proof", List.of("B", "C")))), sizes).size());
+            assertThrows(org.qifu.base.exception.ServiceException.class,
+                    () -> binding.submittedFiles(schema, Map.of("rows", List.of(
+                            Map.of("proof", "A"), Map.of("proof", "A"))), sizes));
+        }
+    }
+
+    @Test
     void formalPathUsesPersistedCreationMonthAcrossUtcBoundary() throws Exception {
         FmAttachmentStorageService storage =
                 new FmAttachmentStorageService(temporaryDirectory, 1024);

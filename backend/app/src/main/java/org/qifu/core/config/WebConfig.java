@@ -24,6 +24,7 @@ package org.qifu.core.config;
 import org.qifu.base.CoreAppConstants;
 import org.qifu.base.properties.PageVariableConfigProperties;
 import org.qifu.core.interceptor.ControllerAuthorityCheckInterceptor;
+import org.qifu.fm.filter.FmControllerAuthorityInterceptor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.context.request.RequestContextListener;
@@ -59,7 +60,7 @@ public class WebConfig implements WebMvcConfigurer {
     
     @Bean
     ControllerAuthorityCheckInterceptor controllerAuthorityCheckInterceptor() {
-    	return new ControllerAuthorityCheckInterceptor();
+        return new FmControllerAuthorityInterceptor();
     }
     
     @Override
