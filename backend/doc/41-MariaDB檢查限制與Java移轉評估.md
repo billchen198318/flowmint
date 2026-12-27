@@ -4,6 +4,8 @@
 
 ## 本機移轉與驗證
 
+**本機驗收完成。** 使用者已手動重新匯入 `flowmint`。重新查詢 MariaDB 的 `information_schema`，目前 60 張 `fm_*` 基礎表合計 0 條 CHECK。下方 2026-12-23 的數字保留作為移轉時的盤點基準。循序及平行加簽的驗收結果見[實測紀錄第 5、6 項](40-簽核流程實測與回歸測試紀錄.md#測試順序)。
+
 - `org.qifu.fm.domain.validation` 的 `FmWriteInterceptor` 由 `MyBatisConfig` 註冊。寫入前由 `FmWriteValidation` 驗證實體及更新命令，代碼集見 `FmCodes`、`FmTaskActionType` 及各領域的既有定義。涉及跨欄位的部分更新會視需要鎖定並讀取原值。
 - 無 CHECK 的隔離庫驗證了 137 條 MyBatis 規則的合法與非法值，另實際寫入 21 種簽核動作並回滾。其餘 3 條走 JDBC。附件由 `FmAttachmentBindingService` 拒絕負檔案大小，狀態使用固定 SQL 值，負值有單元測試。指派異常由 `FmAssignmentIncidentRecorder` 寫入固定狀態，隔離庫已驗證 OPEN、RESOLVED、IGNORED。
 - 其他環境先停用舊版寫入程式並部署新版 Java，再於維護時段套用[移轉腳本](migrations/2026-12-23-new-030-java-validation.sql)。直接 SQL 可繞過 Java，應限制寫入權限。若匯入舊版安裝檔，須重新套用此腳本。

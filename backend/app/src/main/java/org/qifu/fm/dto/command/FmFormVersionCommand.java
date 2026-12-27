@@ -5,5 +5,6 @@ public record FmFormVersionCommand(
         String expectedContentSha256,
         String schemaContent,
         String uiSchemaContent,
-        String customScriptContent) {
+        String customScriptContent,
+        FmFormDefCommand master) {
 }

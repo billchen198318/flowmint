@@ -27,7 +27,7 @@ final class GroovyRuntimeFixture {
     private GroovyRuntimeFixture() {
     }
 
-    static FmGroovyRuntimePreparation preparation() throws Exception {
+    static FmProcessVersion version() {
         var version = new FmProcessVersion();
         version.setTenantId("T");
         version.setProcessDefId("P");
@@ -45,8 +45,12 @@ final class GroovyRuntimeFixture {
                     </process>
                 </definitions>
                 """);
-        var bindings = List.of(new FmGroovyBindingCommand("calculate", "calculation",
-                "return [total: input.amount * 2G]",
+        return version;
+    }
+
+    static List<FmGroovyBindingCommand> bindings(String script) {
+        return List.of(new FmGroovyBindingCommand("calculate", "calculation",
+                script,
                 """
                 {"type":"object","required":["amount"],"properties":{"amount":{"type":"number"}}}
                 """,
@@ -57,6 +61,11 @@ final class GroovyRuntimeFixture {
                 {"mappingVersion":1,"input":{"amount":{"source":"FORM_DATA","path":"amount"}},
                     "output":{"total":{"target":"FORM_DATA","path":"total"}}}
                 """, 3000));
+    }
+
+    static FmGroovyRuntimePreparation preparation() throws Exception {
+        var version = version();
+        var bindings = bindings("return [total: input.amount * 2G]");
         var manifest = FmGroovyVersionManifest.build(version, "P", bindings, PROFILE);
         version.setBpmnSha256(manifest.bpmnSha256());
         return new FmGroovyRuntimePreparation(version, "P", bindings, PROFILE,

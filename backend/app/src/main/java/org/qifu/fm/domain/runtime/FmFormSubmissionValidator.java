@@ -128,7 +128,7 @@ public class FmFormSubmissionValidator {
         validateLegacyCustomRule(component, data, value, path, errors);
 
         if (!isLayout(type) && component.path("input").asBoolean(true)) {
-            validateValue(component, value, path, errors, applicant);
+            validateValue(component, value, path, errors, applicant, data);
         }
         if ("container".equals(type)) {
             if (!isEmpty(value) && !(value instanceof Map<?, ?>)) {
@@ -208,10 +208,37 @@ public class FmFormSubmissionValidator {
         }
     }
 
+    // Unknown or missing drivers must not silently remove a required constraint.
+    private boolean hiddenByTextCondition(JsonNode component, Map<String, Object> data) {
+        JsonNode conditional = component.path("conditional");
+        if (component.path("validateWhenHidden").asBoolean(false)
+                || configured(component.path("customConditional")) || configured(conditional.path("json"))) {
+            return false;
+        }
+        String driver = conditional.path("when").asString("");
+        JsonNode expected = conditional.path("eq");
+        JsonNode conditions = conditional.path("conditions");
+        if (conditions.isArray() && !conditions.isEmpty()) {
+            if (!driver.isBlank() || conditions.size() != 1
+                    || !"isEqual".equals(conditions.get(0).path("operator").asString(""))) {
+                return false;
+            }
+            driver = conditions.get(0).path("component").asString("");
+            expected = conditions.get(0).path("value");
+        }
+        String show = conditional.path("show").asString("true");
+        if (driver.isBlank() || !expected.isString() || !(data.get(driver) instanceof String actual)
+                || !("true".equals(show) || "false".equals(show))) {
+            return false;
+        }
+        return actual.equals(expected.asString()) != Boolean.parseBoolean(show);
+    }
+
     private void validateValue(JsonNode component, Object value, String path,
-            List<String> errors, Applicant applicant) {
+            List<String> errors, Applicant applicant, Map<String, Object> data) {
         JsonNode rules = component.path("validate");
-        if (rules.path("required").asBoolean(false) && isEmpty(value)) {
+        if (rules.path("required").asBoolean(false) && isEmpty(value)
+                && !hiddenByTextCondition(component, data)) {
             errors.add(label(component, path) + " 為必填");
             return;
         }

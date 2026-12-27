@@ -6,4 +6,5 @@ import org.qifu.fm.entity.FmProcessDef;
 
 @Mapper
 public interface FmProcessDefMapper extends IBaseMapper<FmProcessDef, String> {
+    FmProcessDef selectForUpdate(String oid);
 }

@@ -48,6 +48,19 @@ class FmBpmnDesignValidatorTest {
     }
 
     @Test
+    void identifiesMissingConnectionAtTaskInsteadOfStart() {
+        String task = "<userTask id=\"approval\" name=\"review\" />";
+        var missingOutput = assertThrows(ServiceException.class, () -> validator.validate(process(task + """
+                <sequenceFlow id="in" sourceRef="start" targetRef="approval" />
+                """), "TEST_PROCESS"));
+        assertEquals("BPMN 節點缺少輸出連線：review", missingOutput.getMessage());
+        var missingInput = assertThrows(ServiceException.class, () -> validator.validate(process(task + """
+                <sequenceFlow id="out" sourceRef="approval" targetRef="end" />
+                """), "TEST_PROCESS"));
+        assertEquals("BPMN 節點缺少輸入連線：review", missingInput.getMessage());
+    }
+
+    @Test
     void rejectsUserTaskWithoutPathToEnd() {
         assertThrows(ServiceException.class, () -> validator.validate(process("""
                 <userTask id="deadEndApproval" />

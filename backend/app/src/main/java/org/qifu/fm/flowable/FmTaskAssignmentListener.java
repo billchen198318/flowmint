@@ -14,6 +14,8 @@ import org.flowable.engine.delegate.DelegateExecution;
 import org.flowable.task.service.delegate.DelegateTask;
 import org.flowable.task.service.delegate.TaskListener;
 import org.qifu.base.exception.ServiceException;
+import org.qifu.base.model.BaseUserInfo;
+import org.qifu.base.util.UserLocalUtils;
 import org.qifu.fm.domain.resolver.IFmAssignmentResolverService;
 import org.qifu.fm.domain.incident.FmAssignmentIncidentRecorder;
 import org.qifu.fm.domain.notification.FmNotificationPublisher;
@@ -81,6 +83,14 @@ public class FmTaskAssignmentListener implements TaskListener {
 
     @Override
     public void notify(DelegateTask task) {
+        // Flowable jobs have no request principal. BaseService stamps the audit
+        // user from the authenticated principal first, then this job context.
+        boolean needsJobActor = UserLocalUtils.getUserInfo() == null;
+        if (needsJobActor) {
+            var actor = new BaseUserInfo();
+            actor.setUserId("SYSTEM_TASK");
+            UserLocalUtils.setUserInfo(actor);
+        }
         try {
             RuntimeContext context = context(task);
             FmTaskPolicy policy = policy(context, task.getTaskDefinitionKey());
@@ -153,6 +163,8 @@ public class FmTaskAssignmentListener implements TaskListener {
                                     "initiatorAccount", context.initiatorAccount())),
                             context.initiatorAccount(), new Date()));
             task.setCategory("FLOWMINT_INCIDENT:" + incidentId);
+        } finally {
+            if (needsJobActor) UserLocalUtils.remove();
         }
     }
 

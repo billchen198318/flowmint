@@ -14,6 +14,44 @@ class FmFormDesignValidatorTest {
     private final FmFormDesignValidator validator = new FmFormDesignValidator();
 
     @Test
+    void acceptsUntypedTabPagesButChecksTheirFieldsAcrossTabs() throws Exception {
+        String schema = """
+                {"components":[{"type":"tabs","components":[
+                  {"key":"tab1","components":[{"type":"number","key":"amount"}]},
+                  {"key":"tab2","components":[{"type":"number","key":"fee"}]}
+                ]}]}
+                """;
+        var ui = objectMapper.readTree("{}");
+        assertDoesNotThrow(() -> validator.validate(objectMapper.readTree(schema), ui));
+        for (String invalid : java.util.List.of(schema.replace("fee", "amount"),
+                schema.replace("tabs", "panel"), schema.replace("\"type\":\"number\",", ""))) {
+            assertThrows(ServiceException.class, () -> validator.validate(objectMapper.readTree(invalid), ui));
+        }
+    }
+
+    @Test
+    void publishingChecksBothConditionFormatsAgainstCurrentNestedKeys() throws Exception {
+        String schema = """
+                {"display":"form","components":[
+                  {"type":"columns","columns":[{"components":[
+                    {"type":"textfield","key":"detail","conditional":{"when":"items.sku","eq":"yes","show":true}},
+                    {"type":"textfield","key":"fee","conditional":{"show":true,"conjunction":"all",
+                      "conditions":[{"component":"items.sku"},{"component":"profile.city"}]}}
+                  ]}]},
+                  {"type":"datagrid","key":"items","components":[{"type":"textfield","key":"sku"}]},
+                  {"type":"container","key":"profile","components":[{"type":"textfield","key":"city"}]}
+                ]}
+                """;
+        assertDoesNotThrow(() -> validator.validateRuntimeSchema(objectMapper.readTree(schema)));
+        for (String invalid : java.util.List.of(schema.replace("\"when\":\"items.sku\"", "\"when\":\"oldKey\""),
+                schema.replace("\"city\"", "\"town\""), schema.replace("profile.city", "items.city"))) {
+            var draft = objectMapper.readTree(invalid);
+            assertDoesNotThrow(() -> validator.validate(draft, objectMapper.readTree("{}")));
+            assertThrows(ServiceException.class, () -> validator.validateRuntimeSchema(draft));
+        }
+    }
+
+    @Test
     void runtimePublishingAcceptsOnlyFormioSchema() throws Exception {
         assertDoesNotThrow(() -> validator.validateRuntimeSchema(objectMapper.readTree(
                 "{\"display\":\"form\",\"components\":[]}")));

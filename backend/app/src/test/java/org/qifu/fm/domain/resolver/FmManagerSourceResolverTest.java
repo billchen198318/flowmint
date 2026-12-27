@@ -14,6 +14,8 @@ import org.junit.jupiter.api.Test;
 import org.qifu.base.model.DefaultResult;
 import org.qifu.fm.dto.view.FmResolverPreviewView;
 import org.qifu.fm.entity.FmEmployee;
+import org.qifu.fm.entity.FmEmployeeDuty;
+import org.qifu.fm.entity.FmOrgDuty;
 import org.qifu.fm.entity.FmEmployeeOrgAssignment;
 import org.qifu.fm.entity.FmOrgUnitHead;
 import org.qifu.fm.entity.FmOrgUnitVersion;
@@ -22,6 +24,8 @@ import org.qifu.fm.entity.FmTaskPolicy;
 import org.qifu.fm.entity.FmTenantAccount;
 import org.qifu.fm.service.IFmEmployeeOrgAssignmentService;
 import org.qifu.fm.service.IFmEmployeeService;
+import org.qifu.fm.service.IFmEmployeeDutyService;
+import org.qifu.fm.service.IFmOrgDutyService;
 import org.qifu.fm.service.IFmOrgUnitHeadService;
 import org.qifu.fm.service.IFmOrgUnitVersionService;
 import org.qifu.fm.service.IFmTenantAccountService;
@@ -29,6 +33,53 @@ import org.qifu.fm.service.IFmTenantAccountService;
 import tools.jackson.databind.ObjectMapper;
 
 class FmManagerSourceResolverTest {
+
+    @Test
+    void orgDutyResolvesOnlyDistinctEmployeesInInitiatorsUnit() throws Exception {
+        var employees = mock(IFmEmployeeService.class);
+        var assignments = mock(IFmEmployeeOrgAssignmentService.class);
+        var members = mock(IFmEmployeeDutyService.class);
+        var duties = mock(IFmOrgDutyService.class);
+        var memberships = mock(IFmTenantAccountService.class);
+        var resolver = new FmAssignmentResolverService(
+                employees, assignments, null, null, null, null, null, null,
+                members, duties, null, null, null, memberships, new ObjectMapper());
+        when(employees.selectListByParams(anyMap())).thenAnswer(call -> {
+            Map<String, Object> params = call.getArgument(0);
+            String id = (String) params.getOrDefault("employeeId", params.get("account"));
+            var employee = new FmEmployee();
+            employee.setEmployeeId(id);
+            employee.setAccount(id);
+            return result(List.of(employee));
+        });
+        when(memberships.selectListByParams(anyMap())).thenReturn(result(List.of(new FmTenantAccount())));
+        when(assignments.selectListByParams(anyMap())).thenAnswer(call -> {
+            Map<String, Object> params = call.getArgument(0);
+            String id = (String) params.getOrDefault("employeeOrgAssignmentId", "me");
+            return result(List.of(assignment(id, "outside".equals(id) ? "other" : "own", id)));
+        });
+        when(duties.selectListByParams(anyMap())).thenAnswer(call -> {
+            Map<?, ?> params = call.getArgument(0);
+            assertEquals("own", params.get("orgUnitId"));
+            assertEquals("qa-duty", params.get("dutyId"));
+            return result(List.of(new FmOrgDuty()));
+        });
+        var outside = new FmEmployeeDuty();
+        outside.setEmployeeOrgAssignmentId("outside");
+        var inside = new FmEmployeeDuty();
+        inside.setEmployeeOrgAssignmentId("reviewer");
+        when(members.selectListByParams(anyMap(), anyString(), anyString()))
+                .thenReturn(result(List.of(outside, inside, inside)));
+        var rule = new FmTaskAssignmentRule();
+        rule.setTenantId("tenant");
+        rule.setTaskDefKey("review");
+        rule.setResolverType("ORG_DUTY");
+        rule.setResolverConfig("{\"dutyId\":\"qa-duty\"}");
+        rule.setMaxResults(10);
+        rule.setRuleSeq(1);
+        var preview = resolver.resolve(rule, "me", Map.of());
+        assertEquals(List.of("reviewer"), preview.candidates().stream().map(c -> c.account()).toList());
+    }
 
     @Test
     void explicitManagerCannotBeAnotherAssignmentOfSameEmployee() throws Exception {

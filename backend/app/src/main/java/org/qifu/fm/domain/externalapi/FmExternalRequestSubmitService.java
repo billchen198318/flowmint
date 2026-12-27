@@ -14,6 +14,8 @@ import java.util.UUID;
 
 import org.apache.commons.lang3.StringUtils;
 import org.qifu.base.exception.ServiceException;
+import org.qifu.base.model.BaseUserInfo;
+import org.qifu.base.util.UserLocalUtils;
 import org.qifu.fm.domain.runtime.FmStartFormSelection;
 import org.qifu.fm.domain.runtime.FmSystemFormFields;
 import org.qifu.fm.dto.command.FmProcessSubmitCommand;
@@ -32,7 +34,7 @@ import org.qifu.fm.service.IFmEmployeeService;
 import org.qifu.fm.service.IFmFormVersionService;
 import org.qifu.fm.service.IFmProcessVersionService;
 import org.qifu.fm.service.IFmTaskFormRuleService;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -112,12 +114,17 @@ public class FmExternalRequestSubmitService {
 		submission.put(FmSystemFormFields.APPLICANT_ORG_ID, assignment.getOrgUnitId());
 		FmApiRequest ledger = reservation(principal, request, processVersion, formVersion,
 				idempotencyHash, payloadHash);
+		// BaseService stamps CUSERID from the current audit context even for API calls.
+		var previous = UserLocalUtils.getUserInfo();
+		var audit = new BaseUserInfo();
+		audit.setUserId(ledger.getCuserid());
+		UserLocalUtils.setUserInfo(audit);
 		try {
 			return transactionTemplate.execute(status -> {
 				try {
 					try {
 						apiRequestService.insert(ledger);
-					} catch (DataIntegrityViolationException exception) {
+					} catch (DuplicateKeyException exception) {
 						throw new ReservationConflict(exception);
 					}
 					FmProcessSubmitView result = runtimeLogicService.submitAs(
@@ -144,6 +151,12 @@ public class FmExternalRequestSubmitService {
 					"The external reference has already been used.");
 		} catch (SubmitFailure exception) {
 			throw exception.failure;
+		} finally {
+			if (previous == null) {
+				UserLocalUtils.remove();
+			} else {
+				UserLocalUtils.setUserInfo(previous);
+			}
 		}
 	}
 
@@ -271,7 +284,7 @@ public class FmExternalRequestSubmitService {
 		}
 		value.setRequestStatus("PROCESSING");
 		value.setLockVersion(0);
-		value.setCuserid(principal.clientCode());
+		value.setCuserid(StringUtils.abbreviate(principal.clientCode(), 24));
 		value.setCdate(now);
 		return value;
 	}
@@ -305,7 +318,7 @@ public class FmExternalRequestSubmitService {
 	}
 
 	private static final class ReservationConflict extends RuntimeException {
-		private ReservationConflict(DataIntegrityViolationException cause) {
+		private ReservationConflict(DuplicateKeyException cause) {
 			super(cause);
 		}
 	}

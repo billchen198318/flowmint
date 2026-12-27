@@ -11,6 +11,7 @@ import type {
 } from "@/types/formCustomJavascript";
 
 interface FormioRuntime {
+  changing?: boolean;
   submission?: { data?: Record<string, unknown>; [key: string]: unknown };
   on: (event: string, handler: (...args: any[]) => void) => void;
   off?: (event: string, handler: (...args: any[]) => void) => void;
@@ -111,6 +112,8 @@ export const useFormCustomJavascript = () => {
     const generation = Symbol("form-custom-javascript");
     let activeGeneration: symbol | null = generation;
     let handlingChange = false;
+    let changeRevision = 0;
+    let changeFailed = false;
     const pendingChanges: any[] = [];
     let data =
       options.form.submission?.data || ({} as Record<string, unknown>);
@@ -254,10 +257,27 @@ export const useFormCustomJavascript = () => {
       error: (...values) => appendConsole("ERROR", values),
     };
 
+    const waitForFieldChanges = async () => {
+      const deadline = Date.now() + hookTimeoutMs;
+      // Form.io sets changing during its debounce, before emitting change.
+      while (options.form.changing || handlingChange) {
+        assertActive();
+        if (Date.now() >= deadline) {
+          throw new Error("欄位連動尚未完成，請稍後再送出");
+        }
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      assertActive();
+      if (changeFailed) throw new Error("欄位連動失敗，請重新確認輸入後再送出");
+    };
+
     const run = async (
       lifecycle: FormScriptLifecycle,
       additions: Partial<FormCustomScriptContext> = {},
     ) => {
+      const checkChanges = lifecycle === "beforeSubmit" && !!module.onFieldChange;
+      if (checkChanges) await waitForFieldChanges();
+      const revision = changeRevision;
       if ((destroying || destroyed) && lifecycle !== "onDestroy") return undefined;
       const handler = module[lifecycle];
       if (!handler) return undefined;
@@ -323,7 +343,7 @@ export const useFormCustomJavascript = () => {
         };
         let timeoutId: ReturnType<typeof setTimeout> | undefined;
         try {
-          return await Promise.race([
+          const result = await Promise.race([
             Promise.resolve(handler(lifecycleContext)),
             new Promise<never>((_, reject) => {
               timeoutId = setTimeout(() => {
@@ -332,6 +352,13 @@ export const useFormCustomJavascript = () => {
               }, hookTimeoutMs);
             }),
           ]);
+          if (checkChanges) {
+            assertActive();
+            if (revision !== changeRevision || options.form.changing || handlingChange) {
+              throw new Error("送出前檢核期間欄位已變更，請確認後重新送出");
+            }
+          }
+          return result;
         } finally {
           if (timeoutId) clearTimeout(timeoutId);
         }
@@ -347,12 +374,14 @@ export const useFormCustomJavascript = () => {
       try {
         data = changed?.data || options.form.submission?.data || data;
         submission = options.form.submission || { data };
+        // Assigning form.submission here schedules another Form.io change.
         submission.data = data;
-        options.form.submission = submission;
         context.data = data;
         context.submission = submission;
         await run("onFieldChange", { changed: changed?.changed || changed });
+        changeFailed = false;
       } catch (error) {
+        changeFailed = true;
         toast.error(error instanceof Error ? error.message : "onFieldChange 執行失敗");
       } finally {
         handlingChange = false;
@@ -362,6 +391,7 @@ export const useFormCustomJavascript = () => {
     };
     const changeHandler = async (changed: any) => {
       if (destroying || destroyed) return;
+      changeRevision++;
       if (handlingChange) {
         pendingChanges.push(changed);
         return;

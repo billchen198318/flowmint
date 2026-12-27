@@ -21,6 +21,12 @@ public class FmFormDefServiceImpl extends BaseService<FmFormDef, String>
     }
 
     @Override
+    @Transactional(readOnly = false)
+    public FmFormDef selectForUpdate(String oid) {
+        return mapper.selectForUpdate(oid);
+    }
+
+    @Override
     protected IBaseMapper<FmFormDef, String> getBaseMapper() {
         return mapper;
     }

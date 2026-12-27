@@ -15,6 +15,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
+import org.flowable.common.engine.api.FlowableOptimisticLockingException;
+import org.qifu.base.exception.ServiceException;
+import org.qifu.fm.logic.IFmRequestTrackingLogicService;
 import org.qifu.fm.logic.IFmProcessRuntimeLogicService;
 import org.qifu.fm.logic.IFmTaskRuntimeLogicService;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -33,6 +36,23 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 
 class FmProcessRuntimeControllerContractTest {
+
+	@Test
+	void terminationHidesEngineConflictsAndPreservesBusinessMessages() throws Exception {
+		var tracking = mock(IFmRequestTrackingLogicService.class);
+		var controller = new FmProcessRuntimeController(null, null, tracking, null);
+		when(tracking.withdraw("A01", "P", "test"))
+				.thenThrow(new FlowableOptimisticLockingException("Execution[ id 'internal' ]"))
+				.thenThrow(new ServiceException("只有申請人可以撤回申請"));
+		when(tracking.cancel("A01", "P", "test"))
+				.thenThrow(new DataAccessResourceFailureException("internal SQL"));
+		var request = new FmRequestWithdrawRequest("P", "test");
+		assertEquals("撤回失敗，請重新整理確認流程狀態，若仍在進行中請再試一次",
+				controller.withdraw("A01", request).getBody().getMessage());
+		assertEquals("只有申請人可以撤回申請", controller.withdraw("A01", request).getBody().getMessage());
+		assertEquals("取消失敗，請重新整理確認流程狀態，若仍在進行中請再試一次",
+				controller.cancel("A01", new FmRequestCancelRequest("P", "test")).getBody().getMessage());
+	}
 
 	@Test
 	void taskActionHidesDatabaseDetails() throws Exception {

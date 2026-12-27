@@ -34,6 +34,22 @@ import org.springframework.test.util.ReflectionTestUtils;
 class FmTaskRuntimeCompletionTest {
 
     @Test
+    void rejectsTaskRemovedBySiblingWhileWaitingForFormLock() throws Exception {
+        var fixture = fixture(null);
+        fixture.process().setFormDataId("form-1");
+        var tasks = (TaskService) ReflectionTestUtils.getField(fixture.logic(), "taskService");
+        var query = mock(org.flowable.task.api.TaskQuery.class, org.mockito.Mockito.RETURNS_SELF);
+        when(tasks.createTaskQuery()).thenReturn(query);
+        assertThrows(ServiceException.class, () ->
+                fixture.logic().lockAndRecheckTask(fixture.process(), "task-1", "actor"));
+        var order = org.mockito.Mockito.inOrder(fixture.formDataService(), query);
+        order.verify(fixture.formDataService()).lockByFormDataId("tenant-1", "form-1");
+        order.verify(query).taskId("task-1");
+        order.verify(query).taskCandidateOrAssigned("actor");
+        order.verify(query).singleResult();
+    }
+
+    @Test
     void currentActorEligibilityRequiresActiveEmployee() throws Exception {
         FmTaskRuntimeLogicServiceImpl logic = fixture(null).logic();
         IFmEmployeeService employees = (IFmEmployeeService) ReflectionTestUtils.getField(

@@ -22,6 +22,27 @@ class FmFormSubmissionValidatorTest {
             """;
 
     @Test
+    void onlyWaivesEmptyRequiredFieldsForKnownHiddenTextConditions() {
+        String schema = """
+                {"components":[{"type":"textfield","key":"toggle"},
+                  {"type":"number","key":"detail","validate":{"required":true},
+                   "conditional":%s}]}
+                """;
+        for (String condition : List.of(
+                "{\"when\":\"toggle\",\"eq\":\"yes\",\"show\":true}",
+                "{\"conjunction\":\"all\",\"conditions\":[{\"component\":\"toggle\",\"operator\":\"isEqual\",\"value\":\"yes\"}]}")) {
+            String form = schema.formatted(condition);
+            assertDoesNotThrow(() -> validator.validate(form, Map.of("toggle", "no")));
+            assertThrows(ServiceException.class, () -> validator.validate(form, Map.of("toggle", "yes")));
+            assertThrows(ServiceException.class, () -> validator.validate(form, Map.of()));
+            assertThrows(ServiceException.class, () -> validator.validate(form, Map.of("toggle", "no", "detail", "bad")));
+            assertThrows(ServiceException.class, () -> validator.validate(
+                    form.replace("\"conditional\":", "\"validateWhenHidden\":true,\"conditional\":"),
+                    Map.of("toggle", "no")));
+        }
+    }
+
+    @Test
     void dynamicApplicantSelectionsRequireVerifiedIdentity() {
         Map<String, Object> data = Map.of("applicantAccount", "alice", "applicantAssignmentId", "a1");
         assertDoesNotThrow(() -> validator.validate(APPLICANT_SCHEMA, data, "alice", "a1"));

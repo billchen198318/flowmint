@@ -150,7 +150,7 @@ export const useRuntimeAttachments = (options: RuntimeAttachmentOptions) => {
       ];
     });
 
-  const refreshAttachmentFields = () => {
+  const rebuildAttachmentFields = (deletedId?: string) => {
     const data = options.getFormInstance()?.submission?.data || {};
     const fields = expandFileFields(schemaComponents, data);
     const previousFields = attachmentFields.value;
@@ -159,7 +159,11 @@ export const useRuntimeAttachments = (options: RuntimeAttachmentOptions) => {
       .flat().map((file: any) => [file.attachmentId, file]));
     const nextFiles: Record<string, any[]> = {};
     fields.forEach((field: any) => {
-      const ids = dataAt(data, field.path);
+      let ids = dataAt(data, field.path);
+      if (deletedId && Array.isArray(ids) && ids.includes(deletedId)) {
+        ids = ids.filter((id: string) => id !== deletedId);
+        setAttachmentIds(field, ids);
+      }
       nextFiles[field.stateKey] = Array.isArray(ids)
         ? ids.map((id: string) => knownFiles.get(id)).filter(Boolean)
         : [];
@@ -168,16 +172,18 @@ export const useRuntimeAttachments = (options: RuntimeAttachmentOptions) => {
       .flat().map((file: any) => file.attachmentId));
     previousFields.forEach((field: any) => {
       (previousFiles[field.stateKey] || []).forEach((file: any) => {
-        if (activeIds.has(file.attachmentId)) return;
+        if (file.attachmentId === deletedId || activeIds.has(file.attachmentId)) return;
         const orphanKey = `orphan:${file.attachmentId}`;
         fields.push({ ...field, stateKey: orphanKey, orphaned: true,
-          label: `${field.label || field.key}（表單列已移除）` });
+          label: field.orphaned ? field.label : `${field.label || field.key}（表單列已移除）` });
         nextFiles[orphanKey] = [file];
       });
     });
     attachmentFields.value = fields;
     attachmentFiles.value = nextFiles;
   };
+
+  const refreshAttachmentFields = () => rebuildAttachmentFields();
 
   const prepareAttachmentFields = (schema: any) => {
     resetAttachments();
@@ -284,11 +290,14 @@ export const useRuntimeAttachments = (options: RuntimeAttachmentOptions) => {
       input.value = "";
       return;
     }
-    const totalMaximum = parseFileSize(field.flowmintMaxTotalSize || "20MB");
+    const totalMaximum = field.flowmintMaxTotalSize
+      ? parseFileSize(field.flowmintMaxTotalSize)
+      : Math.min(maximum * maxFiles, 50 * 1024 * 1024);
     const currentTotal = (attachmentFiles.value[field.stateKey] || [])
       .reduce((sum: number, item: any) => sum + Number(item.fileSize || 0), 0);
     if (currentTotal + file.size > totalMaximum) {
-      toast.warning(`${field.label || field.key} 附件總容量不可超過 ${field.flowmintMaxTotalSize || "20MB"}`);
+      const limit = field.flowmintMaxTotalSize || `${totalMaximum} bytes`;
+      toast.warning(`${field.label || field.key} 附件總容量不可超過 ${limit}`);
       input.value = "";
       return;
     }
@@ -298,6 +307,11 @@ export const useRuntimeAttachments = (options: RuntimeAttachmentOptions) => {
       const body = new FormData();
       body.append("uploadSessionId", sessionId);
       body.append("fieldKey", field.key);
+      if (field.path.some((segment: string | number) => typeof segment === "number")) {
+        for (const item of attachmentFiles.value[field.stateKey] || []) {
+          body.append("rowAttachmentIds", item.attachmentId);
+        }
+      }
       body.append("file", file);
       const response: any = await attachmentPost("/sessions/files", body);
       if (generation !== attachmentGeneration || sessionId !== uploadSessionId.value
@@ -337,25 +351,18 @@ export const useRuntimeAttachments = (options: RuntimeAttachmentOptions) => {
     }
   };
 
-  const deleteAttachment = async (field: any, attachment: any) => {
+  const deleteAttachment = async (_field: any, attachment: any) => {
     const generation = attachmentGeneration;
     const sessionId = uploadSessionId.value;
+    const attachmentId = attachment.attachmentId;
     const response: any = await attachmentPost("/sessions/files/delete", {
       uploadSessionId: sessionId,
-      attachmentId: attachment.attachmentId,
+      attachmentId,
     });
     if (generation !== attachmentGeneration || sessionId !== uploadSessionId.value) return;
     if (!ok(response)) return showError(response, "附件刪除失敗");
-    attachmentFiles.value[field.stateKey] = attachmentFiles.value[field.stateKey]
-      .filter((item: any) => item.attachmentId !== attachment.attachmentId);
-    if (field.orphaned) {
-      attachmentFields.value = attachmentFields.value
-        .filter((item: any) => item.stateKey !== field.stateKey);
-      delete attachmentFiles.value[field.stateKey];
-    } else {
-      setAttachmentIds(field,
-        attachmentFiles.value[field.stateKey].map((item: any) => item.attachmentId));
-    }
+    // A grid row may have moved or disappeared while the request was in flight.
+    rebuildAttachmentFields(attachmentId);
   };
 
   return {

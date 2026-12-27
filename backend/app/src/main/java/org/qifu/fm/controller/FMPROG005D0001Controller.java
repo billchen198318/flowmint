@@ -103,7 +103,7 @@ public class FMPROG005D0001Controller extends CoreApiSupport {
                             : formDefLogicService.update(command),
                     result);
         } catch (Exception exception) {
-            exceptionResult(result, exception);
+            exceptionResult(result, FmDesignerSaveError.forClient(exception));
         }
         return ResponseEntity.ok(result);
     }
@@ -127,7 +127,13 @@ public class FMPROG005D0001Controller extends CoreApiSupport {
     @PostMapping("/version/save-draft")
     public ResponseEntity<DefaultControllerJsonResultObj<FmFormDefView>> saveDraft(
             @RequestBody FmFormVersionCommand command) {
-        return result(() -> formDefLogicService.saveDraft(command));
+        DefaultControllerJsonResultObj<FmFormDefView> result = initDefaultJsonResult();
+        try {
+            setDefaultResponseJsonResult(formDefLogicService.saveDraft(command), result);
+        } catch (Exception exception) {
+            exceptionResult(result, FmDesignerSaveError.forClient(exception));
+        }
+        return ResponseEntity.ok(result);
     }
 
     @ControllerMethodAuthority(programId = "FM_PROG005D0001U", check = true)

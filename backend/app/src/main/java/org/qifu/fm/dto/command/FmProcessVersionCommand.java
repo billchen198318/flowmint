@@ -9,5 +9,6 @@ public record FmProcessVersionCommand(
         List<FmTaskAssignmentRuleCommand> assignmentRules,
         List<FmProcessStartPolicyCommand> startPolicies,
         List<FmGroovyBindingCommand> groovyBindings,
-        Integer expectedLockVersion) {
+        Integer expectedLockVersion,
+        FmProcessDefCommand master) {
 }

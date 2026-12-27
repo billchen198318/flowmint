@@ -6,4 +6,5 @@ import org.qifu.fm.entity.FmFormDef;
 
 @Mapper
 public interface FmFormDefMapper extends IBaseMapper<FmFormDef, String> {
+    FmFormDef selectForUpdate(String oid);
 }

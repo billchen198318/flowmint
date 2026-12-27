@@ -109,7 +109,7 @@ public class FMPROG004D0001Controller extends CoreApiSupport {
             setDefaultResponseJsonResult(create ? processDefLogicService.create(command)
                     : processDefLogicService.update(command), result);
         } catch (Exception exception) {
-            exceptionResult(result, exception);
+            exceptionResult(result, FmDesignerSaveError.forClient(exception));
         }
         return ResponseEntity.ok(result);
     }
@@ -146,7 +146,7 @@ public class FMPROG004D0001Controller extends CoreApiSupport {
                     .throwHtmlMessage();
             setDefaultResponseJsonResult(processDefLogicService.saveDraft(command), result);
         } catch (Exception exception) {
-            exceptionResult(result, exception);
+            exceptionResult(result, FmDesignerSaveError.forClient(exception));
         }
         return ResponseEntity.ok(result);
     }

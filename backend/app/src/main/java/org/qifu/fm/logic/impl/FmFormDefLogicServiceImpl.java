@@ -140,9 +140,25 @@ public class FmFormDefLogicServiceImpl implements IFmFormDefLogicService {
     @Transactional(readOnly = false, rollbackFor = Exception.class)
     public DefaultResult<FmFormDefView> update(FmFormDefCommand command)
             throws ServiceException {
-        FmFormDef formDef = formDefService.selectByPrimaryKey(command.oid())
-                .getValueEmptyThrowMessage();
+        updateMaster(command, null);
+        return load(command.oid(), BaseSystemMessage.updateSuccess());
+    }
+
+    private void updateMaster(FmFormDefCommand command, FmFormVersion draft) throws ServiceException {
+        FmFormDef formDef = formDefService.selectForUpdate(command.oid());
+        if (formDef == null) {
+            throw new ServiceException(BaseSystemMessage.dataNoExist());
+        }
         tenantAccessGuard.requireAccess(formDef.getTenantId());
+        if (draft != null && (!draft.getTenantId().equals(formDef.getTenantId())
+                || !draft.getFormId().equals(formDef.getFormId()))) {
+            throw new ServiceException("表單草稿與主檔不符");
+        }
+        var current = new FmFormDefCommand.ExpectedMaster(formDef.getFormName(),
+                formDef.getDescription());
+        if (!current.equals(command.expectedMaster())) {
+            throw new ServiceException("表單主檔已被修改，請重新載入後再儲存");
+        }
         if (!formDef.getTenantId().equals(command.tenantId())) {
             throw new ServiceException("不可變更表單所屬 Tenant");
         }
@@ -152,7 +168,6 @@ public class FmFormDefLogicServiceImpl implements IFmFormDefLogicService {
         formDef.setFormName(command.formName());
         formDef.setDescription(command.description());
         formDefService.update(formDef);
-        return load(formDef.getOid(), BaseSystemMessage.updateSuccess());
     }
 
     @Override
@@ -181,6 +196,9 @@ public class FmFormDefLogicServiceImpl implements IFmFormDefLogicService {
         version.setCustomScriptContent(content.customScriptContent());
         version.setContentSha256(sha256(content.combined()));
         formVersionService.update(version);
+        if (command.master() != null) {
+            updateMaster(command.master(), version);
+        }
         return loadByBusinessId(
                 version.getTenantId(),
                 version.getFormId(),

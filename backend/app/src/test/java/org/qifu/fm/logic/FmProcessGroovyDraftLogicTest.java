@@ -79,7 +79,7 @@ class FmProcessGroovyDraftLogicTest {
                     <sequenceFlow id="flow" sourceRef="start" targetRef="end"/>
                   </process>
                 </definitions>
-                """, List.of(), List.of(), List.of(), List.of(), List.of(), 0);
+                """, List.of(), List.of(), List.of(), List.of(), List.of(), 0, null);
         var failure = assertThrows(ServiceException.class, () -> logic().saveDraft(command));
         org.junit.jupiter.api.Assertions.assertEquals("GROOVY_DESIGN_DENIED", failure.getMessage());
         verify(groovyAccess).require("T1");
@@ -134,7 +134,7 @@ class FmProcessGroovyDraftLogicTest {
                 <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" targetNamespace="test">
                     <process id="P1"><startEvent id="start" /><endEvent id="end" /></process>
                 </definitions>
-                """, List.of(), List.of(), List.of(), List.of(), List.of(), 2);
+                """, List.of(), List.of(), List.of(), List.of(), List.of(), 2, null);
         assertThrows(ServiceException.class, () -> logic().saveDraft(command));
         verify(access).requireAccess("T1");
         verifyNoInteractions(bindings);
@@ -149,8 +149,28 @@ class FmProcessGroovyDraftLogicTest {
         when(versions.selectByPrimaryKey("V1")).thenReturn(result(stale));
         when(versions.lockDraft("T1", "V1")).thenReturn(null);
         assertThrows(ServiceException.class, () -> logic().saveDraft(new FmProcessVersionCommand(
-                "V1", "unused", List.of(), List.of(), List.of(), List.of(), List.of(), 0)));
+                "V1", "unused", List.of(), List.of(), List.of(), List.of(), List.of(), 0, null)));
         verifyNoInteractions(bindings);
+    }
+
+    @Test
+    void staleProcessMasterCannotOverwriteDescriptionOrSortOrder() throws Exception {
+        var current = new FmProcessDef();
+        current.setTenantId("T1");
+        current.setProcessName("name");
+        current.setCategory("QA");
+        current.setProcessSortOrder(2);
+        current.setDescription("A");
+        when(definitions.selectForUpdate("master")).thenReturn(current);
+        for (var expected : List.of(
+                new org.qifu.fm.dto.command.FmProcessDefCommand.ExpectedMaster("name", "QA", 2, "initial"),
+                new org.qifu.fm.dto.command.FmProcessDefCommand.ExpectedMaster("name", "QA", 1, "A"))) {
+            var command = new org.qifu.fm.dto.command.FmProcessDefCommand(
+                    "master", "T1", "P1", "name", "QA", 3, "B", expected);
+            var error = assertThrows(ServiceException.class, () -> logic().update(command));
+            assertTrue(error.getMessage().contains("主檔已被修改"));
+        }
+        verify(definitions, never()).update(any());
     }
 
     private FmProcessDefLogicServiceImpl logic() {

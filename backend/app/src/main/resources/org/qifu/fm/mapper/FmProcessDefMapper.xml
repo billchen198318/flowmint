@@ -45,6 +45,11 @@
         AND PROCESS_NAME LIKE #{processName,jdbcType=VARCHAR}
       </if>
   </sql>
+  <select id="selectForUpdate" parameterType="java.lang.String" resultMap="BaseResultMap" useCache="false" flushCache="true">
+    SELECT <include refid="BaseColumnList" />
+    FROM <include refid="org.qifu.core.mapper.DB1Config.schema"/>fm_process_def
+    WHERE OID = #{oid,jdbcType=CHAR} FOR UPDATE
+  </select>
   <select id="selectByPrimaryKey" parameterType="java.lang.String" resultMap="BaseResultMap">
     SELECT <include refid="BaseColumnList" />
     FROM <include refid="org.qifu.core.mapper.DB1Config.schema"/>fm_process_def

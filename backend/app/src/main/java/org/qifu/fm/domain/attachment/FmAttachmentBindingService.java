@@ -43,9 +43,8 @@ public class FmAttachmentBindingService {
             String formId, Integer formVersionNo, String formDataId, Date now,
             String schemaContent, Map<String, Object> formData)
             throws ServiceException {
-        Set<String> submittedFiles = submittedFiles(schemaContent, formData);
         if (StringUtils.isBlank(uploadSessionId)) {
-            if (!submittedFiles.isEmpty()) {
+            if (!submittedFiles(schemaContent, formData).isEmpty()) {
                 throw new ServiceException("表單包含附件，但缺少附件上傳階段");
             }
             return;
@@ -82,12 +81,22 @@ public class FmAttachmentBindingService {
                    AND FILE_STATUS = 'TEMPORARY'
                  ORDER BY CDATE, OID
                 """, sessionParameters);
-        assertMatchingFiles(submittedFiles, files);
+        Map<String, Long> sizes = new java.util.HashMap<>();
+        Map<String, Long> fieldBytes = new java.util.HashMap<>();
+        Map<String, Integer> fieldCounts = new java.util.HashMap<>();
         for (Map<String, Object> file : files) {
-            if (!(file.get("FILE_SIZE") instanceof Number size) || size.longValue() < 0) {
-                throw new ServiceException("附件大小不可為空或負數");
+            if (!(file.get("FILE_SIZE") instanceof Number size) || size.longValue() < 0
+                    || size.longValue() > FmAttachmentLimits.MAX_BYTES) {
+                throw new ServiceException("附件大小不符合限制");
             }
+            String field = String.valueOf(file.get("FIELD_KEY"));
+            if (fieldCounts.merge(field, 1, Integer::sum) > FmAttachmentLimits.MAX_COUNT
+                    || fieldBytes.merge(field, size.longValue(), Long::sum) > FmAttachmentLimits.MAX_BYTES) {
+                throw new ServiceException("附件欄位合計不可超過 20 件或 50MB");
+            }
+            sizes.put(field + "\u0000" + file.get("ATTACHMENT_ID"), size.longValue());
         }
+        assertMatchingFiles(submittedFiles(schemaContent, formData, sizes), files);
         if (files.stream().anyMatch(file -> !"CLEAN".equals(file.get("SCAN_STATUS")))) {
             throw new ServiceException("附件尚未通過安全檢查，無法送出表單");
         }
@@ -142,54 +151,72 @@ public class FmAttachmentBindingService {
 
     Set<String> submittedFiles(String schemaContent, Map<String, Object> data)
             throws ServiceException {
+        return submittedFiles(schemaContent, data, Map.of());
+    }
+
+    Set<String> submittedFiles(String schemaContent, Map<String, Object> data, Map<String, Long> sizes)
+            throws ServiceException {
         try {
             Set<String> files = new HashSet<>();
             collectSubmittedFiles(objectMapper.readTree(schemaContent).path("components"),
-                    data, files);
+                    data, files, sizes);
             return files;
+        } catch (ServiceException exception) {
+            throw exception;
         } catch (RuntimeException exception) {
             throw new ServiceException("附件欄位資料無法驗證");
         }
     }
 
     private void collectSubmittedFiles(JsonNode components, Map<String, Object> data,
-            Set<String> files) throws ServiceException {
+            Set<String> files, Map<String, Long> sizes) throws ServiceException {
         for (JsonNode component : components) {
             String key = component.path("key").asString("");
             String type = component.path("type").asString("");
             Object value = data == null ? null : data.get(key);
             if ("file".equals(type)) {
                 if (value == null || "".equals(value)) continue;
+                // The submitted row, not the upload request, determines the final grouping.
+                Set<String> rowFiles = new HashSet<>();
                 if (value instanceof String id) {
-                    addSubmittedFile(files, key, id);
+                    addSubmittedFile(rowFiles, key, id);
                 } else if (value instanceof Iterable<?> ids) {
                     for (Object id : ids) {
                         if (!(id instanceof String text)) {
                             throw new ServiceException("附件欄位 ID 格式不正確：" + key);
                         }
-                        addSubmittedFile(files, key, text);
+                        addSubmittedFile(rowFiles, key, text);
                     }
                 } else {
                     throw new ServiceException("附件欄位 ID 格式不正確：" + key);
                 }
+                var limits = FmAttachmentLimits.from(component);
+                long total = 0;
+                for (var file : rowFiles) {
+                    if (!files.add(file)) throw new ServiceException("附件 ID 不可跨列重複：" + key);
+                    long size = sizes.getOrDefault(file, 0L);
+                    if (size > limits.fileBytes()) throw new ServiceException("附件超過單檔上限：" + key);
+                    total += size;
+                }
+                limits.validate(rowFiles.size(), total);
             } else if ("container".equals(type) && value instanceof Map<?, ?> nested) {
-                collectSubmittedFiles(component.path("components"), stringMap(nested), files);
+                collectSubmittedFiles(component.path("components"), stringMap(nested), files, sizes);
             } else if (("datagrid".equals(type) || "editgrid".equals(type))
                     && value instanceof Iterable<?> rows) {
                 for (Object row : rows) {
                     if (row instanceof Map<?, ?> nested) {
                         collectSubmittedFiles(component.path("components"),
-                                stringMap(nested), files);
+                                stringMap(nested), files, sizes);
                     }
                 }
             } else {
-                collectSubmittedFiles(component.path("components"), data, files);
+                collectSubmittedFiles(component.path("components"), data, files, sizes);
                 for (JsonNode column : component.path("columns")) {
-                    collectSubmittedFiles(column.path("components"), data, files);
+                    collectSubmittedFiles(column.path("components"), data, files, sizes);
                 }
                 for (JsonNode row : component.path("rows")) {
                     for (JsonNode cell : row) {
-                        collectSubmittedFiles(cell.path("components"), data, files);
+                        collectSubmittedFiles(cell.path("components"), data, files, sizes);
                     }
                 }
             }

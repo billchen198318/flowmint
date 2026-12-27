@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, triggerRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import BpmnModeler from "bpmn-js/lib/Modeler";
 import { is } from "bpmn-js/lib/util/ModelUtil";
@@ -62,10 +62,10 @@ const bundleFileInput = ref<HTMLInputElement | null>(null);
 const bundleBusy = ref(false);
 const importedBundlePending = ref(false);
 const publishedForms = ref<any[]>([]);
-const selectedElement = ref<any>(null);
-const selectedTask = ref<any>(null);
-const selectedSystemTask = ref<any>(null);
-const selectedFlow = ref<any>(null);
+const selectedElement = shallowRef<any>(null);
+const selectedTask = shallowRef<any>(null);
+const selectedSystemTask = shallowRef<any>(null);
+const selectedFlow = shallowRef<any>(null);
 const designerHelp = ref<InstanceType<typeof BpmnDesignerHelp> | null>(null);
 const openSelectedHelp = () => {
   const type = selectedElement.value?.businessObject?.$type;
@@ -89,6 +89,12 @@ const publishError = ref("");
 const previewAccount = ref("");
 const previewFormData = ref("{}");
 const resolverPreview = ref<any[]>([]);
+let previewGeneration = 0;
+const clearResolverPreview = () => {
+  previewGeneration++;
+  resolverPreview.value = [];
+};
+watch([previewAccount, previewFormData], clearResolverPreview, { flush: "sync" });
 const resolverAccounts = ref<any[]>([]);
 const approvalGroups = ref<any[]>([]);
 const approvalLevels = ref<any[]>([]);
@@ -133,6 +139,7 @@ const draftFields = [
 let draftOpenBaseline: {
   oid: string;
   xml: string;
+  scripts: string;
   settings: Record<string, any>;
 } | null = null;
 const draftSettings = (version: any) =>
@@ -551,12 +558,12 @@ const bindModelerEvents = () => {
     selectElement(event.element);
   });
   modeler.get("eventBus").on("element.changed", (event: any) => {
-    if (selectedTask.value?.id === event.element?.id)
-      selectedTask.value = event.element;
-    if (selectedSystemTask.value?.id === event.element?.id)
-      selectedSystemTask.value = event.element;
-    if (selectedFlow.value?.id === event.element?.id)
-      selectedFlow.value = event.element;
+    // bpmn-js mutates its own objects in place. Keep Vue proxies out of the model.
+    for (const selection of [selectedElement, selectedTask, selectedSystemTask, selectedFlow]) {
+      if (!event.element || selection.value?.id !== event.element.id) continue;
+      if (selection.value === event.element) triggerRef(selection);
+      else selection.value = event.element;
+    }
   });
 };
 const changeSelectedForm = (event: Event) => {
@@ -707,6 +714,7 @@ const ensureSequenceFlowLabels = () => {
   }
 };
 const openVersion = async (version: any) => {
+  clearResolverPreview();
   draftOpenBaseline = null;
   importedBundlePending.value = false;
   publishError.value = "";
@@ -750,6 +758,7 @@ const openVersion = async (version: any) => {
     draftOpenBaseline = {
       oid: version.oid,
       xml: (await modeler.saveXML({ format: true })).xml,
+      scripts: scriptState(),
       settings: cloneSettings(draftSettings(version)),
     };
   }
@@ -766,7 +775,7 @@ const requestOpenVersion = async (version: any) => {
     const xml = (await modeler.saveXML({ format: true })).xml;
     const settingsChanged =
       JSON.stringify(draftSettings(current)) !== JSON.stringify(baseline.settings);
-    if (xml === baseline.xml && !settingsChanged) {
+    if (xml === baseline.xml && !settingsChanged && scriptState() === baseline.scripts) {
       await openVersion(version);
       return;
     }
@@ -782,7 +791,17 @@ const requestOpenVersion = async (version: any) => {
     toast.warning(error?.message || "無法切換流程版本");
   }
 };
+const masterState = (value: any) => ({
+  processName: value.processName ?? null,
+  category: value.category ?? null,
+  processSortOrder: value.processSortOrder ?? null,
+  description: value.description ?? null,
+});
+let savedMasterState = masterState({});
+const masterChanged = () =>
+  JSON.stringify(masterState(form.value)) !== JSON.stringify(savedMasterState);
 const apply = async (value: any) => {
+  savedMasterState = masterState(value);
   form.value = value;
   resetCategoryEditor();
   await loadProcessCategories();
@@ -833,24 +852,30 @@ const validate = () => {
   }
   return true;
 };
-const currentGroovyBindings = (): GroovyBinding[] => {
-  if (!modeler) return [];
-  return modeler
+const groovyNodes = () =>
+  modeler
     .get("elementRegistry")
     .filter(
       (element: any) =>
         element.businessObject?.$type === "bpmn:ServiceTask" &&
         element.businessObject?.taskType === "GROOVY" &&
         !element.labelTarget,
-    )
-    .map((element: any) => {
-      const binding = element.businessObject.$groovyBinding;
-      if (!binding)
-        throw new Error(
-          `Groovy 節點 ${element.id} 缺少腳本，請載入完整流程版本；不可只匯入 XML。`,
-        );
-      return JSON.parse(JSON.stringify({ ...binding, nodeId: element.id }));
-    });
+    );
+// Scripts live outside BPMN XML. Incomplete imports must still open.
+const scriptState = () =>
+  JSON.stringify(
+    groovyNodes().map((node: any) => [node.id, node.businessObject.$groovyBinding]),
+  );
+const currentGroovyBindings = (): GroovyBinding[] => {
+  if (!modeler) return [];
+  return groovyNodes().map((element: any) => {
+    const binding = element.businessObject.$groovyBinding;
+    if (!binding)
+      throw new Error(
+        `Groovy 節點 ${element.id} 缺少腳本，請載入完整流程版本；不可只匯入 XML。`,
+      );
+    return JSON.parse(JSON.stringify({ ...binding, nodeId: element.id }));
+  });
 };
 const prepareGroovyPreview: PrepareGroovyPreview = async (
   binding,
@@ -1016,6 +1041,7 @@ const applyVersionBundle = async (
     bindModelerEvents();
     previous.destroy();
     modeler.get("canvas").zoom("fit-viewport");
+    clearResolverPreview();
     importedBundlePending.value = true;
     toast.success("已匯入至畫面草稿，請按儲存草稿完成保存");
   } finally {
@@ -1026,7 +1052,7 @@ const applyVersionBundle = async (
 const save = async () => {
   if (!validate() || !validateSequenceFlows()) return;
   showLoading();
-  let metadataSaved = false;
+
   try {
     const draftOid =
       selectedVersion.value?.versionStatus === "DRAFT"
@@ -1042,50 +1068,43 @@ const save = async () => {
     const draftStartPolicies = draftOid
       ? selectedVersion.value.startPolicies || []
       : [];
-    let response = await post(props.edit ? "/update" : "/save", form.value);
+    if (draftOid && !draftXml) throw new Error("無法取得流程草稿，請確認設計器已載入");
+    const draft = draftOid ? {
+      oid: draftOid,
+      bpmnXml: draftXml,
+      taskForms: draftTaskForms,
+      taskPolicies: draftTaskPolicies,
+      assignmentRules: draftAssignmentRules,
+      startPolicies: draftStartPolicies,
+      groovyBindings: draftGroovyBindings,
+      expectedLockVersion,
+    } : null;
+    const master = {
+      oid: form.value.oid,
+      tenantId: form.value.tenantId,
+      processKey: form.value.processKey,
+      ...masterState(form.value),
+      expectedMaster: savedMasterState,
+    };
+    const response = !props.edit
+      ? await post("/save", form.value)
+      : draft
+        ? await post("/version/save-draft", {
+            ...draft,
+            master: masterChanged() ? master : undefined,
+          })
+        : await post("/update", master);
     checkFields.value = response.data?.checkFields || {};
-    if (!responseOk(response)) {
-      showResponse(response);
-      return;
-    }
-    metadataSaved = true;
+    if (!showResponse(response)) return;
     if (!props.edit) {
-      showResponse(response);
       router.push(
         PageConstants.frontendNamespace + "/edit/" + response.data.value.oid,
       );
       return;
     }
-    if (draftOid && draftXml) {
-      response = await post("/version/save-draft", {
-        oid: draftOid,
-        bpmnXml: draftXml,
-        taskForms: draftTaskForms,
-        taskPolicies: draftTaskPolicies,
-        assignmentRules: draftAssignmentRules,
-        startPolicies: draftStartPolicies,
-        groovyBindings: draftGroovyBindings,
-        expectedLockVersion,
-      });
-      checkFields.value = response.data?.checkFields || {};
-      if (!responseOk(response)) {
-        toast.warning(
-          `流程主檔已保存，但草稿未保存：${escapeQifuHtmlMsg(response.data?.message || "操作失敗")}`,
-        );
-        return;
-      }
-      showResponse(response);
-      await apply(response.data.value);
-    } else {
-      showResponse(response);
-      await apply(response.data.value);
-    }
+    await apply(response.data.value);
   } catch (error: any) {
-    toast.error(
-      metadataSaved && props.edit
-        ? `流程主檔已保存，但草稿未確認保存：${error?.message || "請重新載入後檢查"}`
-        : error?.message || "儲存流程失敗",
-    );
+    toast.error(error?.message || "儲存流程失敗");
   } finally {
     hideLoading();
   }
@@ -1109,6 +1128,17 @@ const readPreviewForm = (): Record<string, unknown> | null => {
   }
   toast.warning("測試表單資料必須是有效的 JSON 物件，例如 {}");
   return null;
+};
+const confirmPublish = () => {
+  if (masterChanged()) {
+    toast.warning("基本資料有未儲存的變更，請先按「儲存草稿」再發布。");
+    return;
+  }
+  return confirmFire(
+    "發布後此版本不可再修改，確定發布？",
+    publish,
+    selectedVersion.value.oid,
+  );
 };
 const publish = async () => {
   if (!selectedVersion.value || selectedVersion.value.versionStatus !== "DRAFT")
@@ -1164,6 +1194,8 @@ const publish = async () => {
   }
 };
 const previewResolvers = async () => {
+  clearResolverPreview();
+  const generation = previewGeneration;
   if (!selectedVersion.value || !previewAccount.value.trim()) {
     toast.warning("請輸入測試申請人的帳號");
     return;
@@ -1177,6 +1209,7 @@ const previewResolvers = async () => {
       initiatorAccount: previewAccount.value.trim(),
       variables: { form: formData },
     });
+    if (generation !== previewGeneration) return;
     if (!responseOk(response)) {
       showResponse(response);
       return;
@@ -2206,13 +2239,7 @@ onBeforeUnmount(() => modeler?.destroy());
           v-if="selectedVersion.versionStatus === 'DRAFT' && form.status !== 'INACTIVE'"
           type="button"
           class="btn btn-success"
-          @click="
-            confirmFire(
-              '發布後此版本不可再修改，確定發布？',
-              publish,
-              selectedVersion.oid,
-            )
-          "
+          @click="confirmPublish"
         >
           <i class="bi bi-cloud-upload"></i> 發布草稿</button
         ><small class="text-muted"

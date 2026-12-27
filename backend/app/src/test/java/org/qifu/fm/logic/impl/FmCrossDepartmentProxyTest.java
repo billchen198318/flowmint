@@ -1,0 +1,226 @@
+package org.qifu.fm.logic.impl;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.util.List;
+import java.util.Map;
+
+import org.flowable.engine.delegate.DelegateExecution;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.qifu.base.exception.ServiceException;
+import org.qifu.base.model.DefaultResult;
+import org.qifu.fm.domain.authority.FmApprovalAuthorityConditionEvaluator;
+import org.qifu.fm.domain.resolver.FmAssignmentResolverService;
+import org.qifu.fm.dto.command.FmProcessSubmitCommand;
+import org.qifu.fm.entity.*;
+import org.qifu.fm.flowable.FmTaskAssignmentListener;
+import org.qifu.fm.service.*;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import tools.jackson.databind.ObjectMapper;
+
+class FmCrossDepartmentProxyTest {
+    private final ObjectMapper json = new ObjectMapper();
+
+    @ParameterizedTest
+    @ValueSource(ints = {49999, 50000, 52500})
+    void sameOperatorUsesApplicantsDepartmentAndAmountChain(int amount) throws Exception {
+        var resolver = resolver();
+        var rules = mock(IFmTaskAssignmentRuleService.class);
+        var policies = mock(IFmTaskPolicyService.class);
+        var department = rule("departmentApproval", "INITIATOR_ORG_HEAD");
+        var approval = rule("amountApproval", "APPROVAL_AUTHORITY");
+        approval.setResolverConfig(json.writeValueAsString(Map.of("approvalAuthorityId", "limit")));
+        when(rules.findByVersion("T", "PR", 1)).thenReturn(List.of(department, approval));
+        var policy = new FmTaskPolicy();
+        policy.setTaskDefKey("amountApproval");
+        policy.setAssignmentMode("SEQUENTIAL");
+        policy.setDuplicatePolicy("SKIP_ALREADY_APPROVED");
+        policy.setSelfApprovalPolicy("SKIP_TO_NEXT");
+        var history = mock(IFmTaskActionService.class);
+        when(policies.findByVersion("T", "PR", 1)).thenReturn(List.of(policy));
+        var listener = new FmTaskAssignmentListener(rules, policies, resolver, null, null, null, history, null, json);
+
+        for (String owner : List.of("research", "it")) {
+            var command = new FmProcessSubmitCommand("T", "PR", "form", 1, "key", owner,
+                    Map.of("totalAmountTwd", amount), null, 1);
+            var version = new FmProcessVersion();
+            version.setVersionNo(1);
+            var form = new FmFormData();
+            form.setFormDataId("data");
+            var runtime = mock(FmProcessRuntimeLogicServiceImpl.class);
+            Map<String, Object> variables = ReflectionTestUtils.invokeMethod(runtime, "runtimeVariables",
+                    command, version, assignment(owner), form, "business", "it");
+            assertEquals("it", variables.get("flowmintStarterAccount"));
+            String source = (String) variables.get(FmTaskAssignmentListener.VARIABLE_INITIATOR_ACCOUNT);
+            assertEquals(owner, source);
+            assertEquals(owner, variables.get(FmTaskAssignmentListener.VARIABLE_INITIATOR_ORG_UNIT_ID));
+            assertEquals(owner + "-manager", resolver.resolve(department, source).candidates().getFirst().account());
+            var execution = mock(DelegateExecution.class);
+            when(execution.getVariable(anyString())).thenAnswer(call -> variables.get(call.getArgument(0)));
+            var expected = amount < 50000 ? List.of(owner + "-manager")
+                    : List.of(owner + "-manager", owner + "-director");
+            assertEquals(expected, listener.multiInstanceAccounts(execution, "amountApproval"));
+
+            // A01 skips the department manager who already approved this revision.
+            var approved = new FmTaskAction();
+            approved.setActorAccount(owner + "-manager");
+            approved.setActionType("APPROVE");
+            approved.setOutcome("APPROVED");
+            when(history.selectListByParams(anyMap(), anyString(), anyString())).thenReturn(result(approved));
+            when(execution.getProcessInstanceId()).thenReturn("instance-" + owner);
+            assertEquals(amount < 50000 ? List.of() : List.of(owner + "-director"),
+                    listener.multiInstanceAccounts(execution, "amountApproval"));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"it", "research"})
+    void storesSelectedUnitButResolvesHeadsFromPrimaryAssignment(String selectedUnit) throws Exception {
+        var assignments = mock(IFmEmployeeOrgAssignmentService.class);
+        var resolver = resolver(assignments);
+        var runtime = new FmProcessRuntimeLogicServiceImpl(
+                null, null, null, null, null, null, assignments, null, mock(IFmFormDataService.class), null,
+                null, null, null, null, null, null, null, null, null, null,
+                null, null, json, null, null);
+        var applicant = new FmEmployee();
+        applicant.setAccount("it");
+        applicant.setEmployeeId("it");
+        Map<String, Object> data = Map.of("applicantAccount", "it", "applicantAssignmentId", "job-" + selectedUnit,
+                "applicantOrgId", selectedUnit, "totalAmountTwd", 52500);
+        FmEmployeeOrgAssignment selected = ReflectionTestUtils.invokeMethod(runtime, "selectedOrPrimaryAssignment",
+                "T", applicant, data);
+        assertEquals(selectedUnit, selected.getOrgUnitId());
+        var mismatched = new java.util.HashMap<>(data);
+        mismatched.put("applicantOrgId", "it".equals(selectedUnit) ? "research" : "it");
+        var failure = assertThrows(ServiceException.class,
+                () -> ReflectionTestUtils.invokeMethod(runtime, "selectedOrPrimaryAssignment", "T", applicant, mismatched));
+        assertEquals("申請部門與所選任職不一致", failure.getMessage());
+        var command = new FmProcessSubmitCommand("T", "PR", "form", 1, "key", "it", data, null, 1);
+        FmFormData form = ReflectionTestUtils.invokeMethod(runtime, "insertFormData",
+                command, selected, "business", "number", new java.util.Date());
+        assertEquals(selectedUnit, form.getOwnerOrgUnitId());
+        var version = new FmProcessVersion();
+        version.setVersionNo(1);
+        Map<String, Object> variables = ReflectionTestUtils.invokeMethod(runtime, "runtimeVariables",
+                command, version, selected, form, "business", "it");
+        assertEquals(selectedUnit, variables.get(FmTaskAssignmentListener.VARIABLE_INITIATOR_ORG_UNIT_ID));
+        String source = (String) variables.get(FmTaskAssignmentListener.VARIABLE_INITIATOR_ACCOUNT);
+        var input = Map.of("form", variables.get(FmTaskAssignmentListener.VARIABLE_FORM_DATA));
+        var department = rule("departmentApproval", "INITIATOR_ORG_HEAD");
+        assertEquals("it-manager", resolver.resolve(department, source, input).candidates().getFirst().account());
+        var approval = rule("amountApproval", "APPROVAL_AUTHORITY");
+        approval.setResolverConfig(json.writeValueAsString(Map.of("approvalAuthorityId", "limit")));
+        assertEquals(List.of("it-manager", "it-director"), resolver.resolve(approval, source, input)
+                .candidates().stream().map(candidate -> candidate.account()).toList());
+    }
+
+    private FmAssignmentResolverService resolver() throws Exception {
+        return resolver(mock(IFmEmployeeOrgAssignmentService.class));
+    }
+
+    private FmAssignmentResolverService resolver(IFmEmployeeOrgAssignmentService assignments) throws Exception {
+        var employees = mock(IFmEmployeeService.class);
+        var memberships = mock(IFmTenantAccountService.class);
+        var heads = mock(IFmOrgUnitHeadService.class);
+        var units = mock(IFmOrgUnitVersionService.class);
+        var titles = mock(IFmOrgTitleService.class);
+        var levels = mock(IFmOrgApprovalLevelService.class);
+        var authorities = mock(IFmApprovalAuthorityService.class);
+        var limits = mock(IFmApprovalAuthorityRuleService.class);
+        when(employees.selectListByParams(anyMap())).thenAnswer(call -> {
+            Map<String, String> params = call.getArgument(0);
+            String id = params.getOrDefault("account", params.get("employeeId"));
+            var employee = new FmEmployee();
+            employee.setAccount(id);
+            employee.setEmployeeId(id);
+            return result(employee);
+        });
+        when(memberships.selectListByParams(anyMap())).thenReturn(result(new FmTenantAccount()));
+        when(assignments.selectListByParams(anyMap())).thenAnswer(call -> {
+            Map<String, String> params = call.getArgument(0);
+            String id = params.get("employeeId");
+            var job = assignment(id);
+            job.setIsPrimary("Y");
+            if ("it".equals(id) && "job-research".equals(params.get("employeeOrgAssignmentId"))) {
+                job.setOrgUnitId("research");
+                job.setIsPrimary("N");
+            }
+            job.setEmployeeOrgAssignmentId("job-" + job.getOrgUnitId());
+            return result(job);
+        });
+        when(assignments.selectListByParams(anyMap(), anyString(), anyString())).thenAnswer(call ->
+                result(assignment((String) ((Map<?, ?>) call.getArgument(0)).get("employeeId"))));
+        when(units.selectListByParams(anyMap(), anyString(), anyString())).thenAnswer(call -> {
+            var unit = new FmOrgUnitVersion();
+            unit.setParentOrgUnitId(((Map<?, ?>) call.getArgument(0)).get("orgUnitId") + "-division");
+            return result(unit);
+        });
+        when(heads.selectListByParams(anyMap(), anyString(), anyString())).thenAnswer(call -> {
+            String unit = (String) ((Map<?, ?>) call.getArgument(0)).get("orgUnitId");
+            var head = new FmOrgUnitHead();
+            head.setHeadType("HEAD");
+            head.setEmployeeId(unit.endsWith("-division") ? unit.replace("-division", "-director") : unit + "-manager");
+            return result(head);
+        });
+        when(titles.selectListByParams(anyMap())).thenAnswer(call -> {
+            var title = new FmOrgTitle();
+            title.setApprovalLevelId((String) ((Map<?, ?>) call.getArgument(0)).get("titleId"));
+            return result(title);
+        });
+        when(levels.selectListByParams(anyMap())).thenAnswer(call -> {
+            String level = (String) ((Map<?, ?>) call.getArgument(0)).get("approvalLevelId");
+            var value = new FmOrgApprovalLevel();
+            value.setLevelName(level);
+            value.setLevelOrder("director".equals(level) ? 1 : 2);
+            return result(value);
+        });
+        when(authorities.selectListByParams(anyMap())).thenReturn(result(new FmApprovalAuthority()));
+        when(limits.findByAuthority("T", "limit")).thenReturn(List.of(limit("LT", "manager"), limit("GTE", "director")));
+        return new FmAssignmentResolverService(employees, assignments, heads, units, null, null,
+                titles, levels, null, null, authorities, limits, new FmApprovalAuthorityConditionEvaluator(json),
+                memberships, json);
+    }
+
+    private FmApprovalAuthorityRule limit(String operator, String level) {
+        var rule = new FmApprovalAuthorityRule();
+        rule.setStatus("ACTIVE");
+        rule.setTargetType("APPROVAL_LEVEL");
+        rule.setTargetRefId(level);
+        rule.setResolverConfig(json.writeValueAsString(Map.of("levelMatchMode", "UP_TO_LEVEL")));
+        rule.setConditionConfig(json.writeValueAsString(Map.of("match", "ALL", "conditions",
+                List.of(Map.of("field", "form.totalAmountTwd", "operator", operator, "value", 50000)))));
+        return rule;
+    }
+
+    private static FmTaskAssignmentRule rule(String key, String type) {
+        var rule = new FmTaskAssignmentRule();
+        rule.setTaskDefKey(key);
+        rule.setTenantId("T");
+        rule.setStatus("ACTIVE");
+        rule.setResolverType(type);
+        rule.setMaxResults(10);
+        return rule;
+    }
+
+    private static FmEmployeeOrgAssignment assignment(String employee) {
+        var value = new FmEmployeeOrgAssignment();
+        value.setEmployeeId(employee);
+        value.setOrgUnitId(employee.split("-")[0] + (employee.endsWith("-director") ? "-division" : ""));
+        value.setManagerSource(employee.endsWith("-manager") ? "PARENT_HEAD" : "ORG_HEAD");
+        value.setTitleId(employee.endsWith("-director") ? "director" : "manager");
+        return value;
+    }
+
+    private static <T> DefaultResult<List<T>> result(T value) {
+        var result = new DefaultResult<List<T>>();
+        result.setValue(List.of(value));
+        return result;
+    }
+}

@@ -345,9 +345,22 @@ public class FmBpmnDesignValidator {
         if (starts.size() != 1 || ends.isEmpty()) {
             throw new ServiceException("BPMN 必須有一個 Start Event 與至少一個 End Event");
         }
+        List<FlowNode> nodes = model.getMainProcess().findFlowElementsOfType(FlowNode.class);
+        // Report a missing connection at the task before reporting unreachable endpoints.
+        for (FlowNode node : nodes) {
+            if (node instanceof StartEvent || node instanceof EndEvent) {
+                continue;
+            }
+            if (node.getIncomingFlows().isEmpty()) {
+                throw new ServiceException("BPMN 節點缺少輸入連線：" + label(node));
+            }
+            if (node.getOutgoingFlows().isEmpty()) {
+                throw new ServiceException("BPMN 節點缺少輸出連線：" + label(node));
+            }
+        }
         Set<String> fromStart = reachableFrom(List.of(starts.getFirst()), false);
         Set<String> toEnd = reachableFrom(ends, true);
-        for (FlowNode node : model.getMainProcess().findFlowElementsOfType(FlowNode.class)) {
+        for (FlowNode node : nodes) {
             if (!fromStart.contains(node.getId()) || !toEnd.contains(node.getId())) {
                 throw new ServiceException("BPMN 節點未連通 Start Event 與 End Event："
                         + label(node));

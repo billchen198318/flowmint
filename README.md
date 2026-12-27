@@ -1105,6 +1105,8 @@ Repository 內的 fallback 值只供本機開發，包含重複使用的示範 B
 
 #### Mail Server／SMTP 設定
 
+**本機 A01 通知驗收**　此環境未配置可用的 SMTP Server。只驗證站內通知與郵件佇列（Outbox）是否依規則建立。外部郵件投遞不列入驗收，因未配置 SMTP 而產生的連線逾時或投遞失敗不列為 BUG 或待測項目。
+
 Email 通知不是啟動系統的必要條件；未配置 SMTP 時仍可使用站內通知。若要寄送 Email，請在
 `backend/app/src/main/resources/application.properties` 配置 Spring Mail，並依郵件伺服器選擇下列方式。
 

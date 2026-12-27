@@ -9,6 +9,8 @@ import java.util.Set;
 
 import org.apache.commons.lang3.StringUtils;
 import org.flowable.engine.RuntimeService;
+import org.flowable.engine.RepositoryService;
+import org.qifu.fm.domain.workflow.FmCorrectionTransition;
 import org.flowable.engine.TaskService;
 import org.flowable.task.api.Task;
 import org.flowable.task.api.DelegationState;
@@ -74,6 +76,7 @@ import org.qifu.fm.service.IFmWorkflowDelegationService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.qifu.fm.logic.IFmGroovyCancellationLogicService;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import tools.jackson.core.type.TypeReference;
@@ -89,6 +92,7 @@ public class FmTaskRuntimeLogicServiceImpl implements IFmTaskRuntimeLogicService
 
     private final TaskService taskService;
     private final RuntimeService runtimeService;
+    private final RepositoryService repositoryService;
     private final IFmTenantAccountService tenantAccountService;
     private final FmTenantStatusGuard tenantStatusGuard;
     private final IFmWorkflowDelegationService workflowDelegationService;
@@ -119,6 +123,7 @@ public class FmTaskRuntimeLogicServiceImpl implements IFmTaskRuntimeLogicService
     public FmTaskRuntimeLogicServiceImpl(
             TaskService taskService,
             RuntimeService runtimeService,
+            RepositoryService repositoryService,
             IFmTenantAccountService tenantAccountService,
             FmTenantStatusGuard tenantStatusGuard,
             IFmWorkflowDelegationService workflowDelegationService,
@@ -146,6 +151,7 @@ public class FmTaskRuntimeLogicServiceImpl implements IFmTaskRuntimeLogicService
         this.groovyCancellation = groovyCancellation;
         this.taskService = taskService;
         this.runtimeService = runtimeService;
+        this.repositoryService = repositoryService;
         this.tenantAccountService = tenantAccountService;
         this.tenantStatusGuard = tenantStatusGuard;
         this.workflowDelegationService = workflowDelegationService;
@@ -287,17 +293,18 @@ public class FmTaskRuntimeLogicServiceImpl implements IFmTaskRuntimeLogicService
     }
 
     @Override
-    @Transactional(readOnly = false, rollbackFor = Exception.class)
+    @Transactional(readOnly = false, rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public DefaultResult<FmTaskActionResultView> action(
             String tenantId, FmTaskActionRequest request) throws ServiceException {
         validateActionRequest(request);
         String account = currentAccount(tenantId);
-        Task task = authorizedTask(request.taskId(), account);
+        Task observed = authorizedTask(request.taskId(), account);
+        FmProcessInstance process = requiredProcess(tenantId, observed.getProcessInstanceId());
+        Task task = lockAndRecheckTask(process, request.taskId(), account);
         ensureNotWaitingForParallelAddSign(task);
         if (DelegationState.PENDING.equals(task.getDelegationState())) {
             throw new ServiceException("代理工作必須先回覆委託人，不能直接完成簽核");
         }
-        FmProcessInstance process = requiredProcess(tenantId, task.getProcessInstanceId());
         FmFormData formData = requiredFormData(tenantId, process.getFormDataId());
         FmTaskPolicy policy = taskPolicy(process, task.getTaskDefinitionKey());
         FmTaskFormRule formRule = taskFormRule(
@@ -642,11 +649,8 @@ public class FmTaskRuntimeLogicServiceImpl implements IFmTaskRuntimeLogicService
         if ("RESUBMIT".equals(request.actionType())) {
             return completeTask(task, process, formData, account, now);
         }
-        runtimeService.createChangeActivityStateBuilder()
-                .processInstanceId(process.getProcessInstanceId())
-                .moveActivityIdTo(
-                        task.getTaskDefinitionKey(), request.targetTaskDefKey())
-                .changeState();
+        FmCorrectionTransition.move(runtimeService, repositoryService, taskService,
+                task, request.targetTaskDefKey(), this::parallelWaiting);
         updateFormStatus(formData, "RETURNED", account, now);
         return "RUNNING";
     }
@@ -738,6 +742,12 @@ public class FmTaskRuntimeLogicServiceImpl implements IFmTaskRuntimeLogicService
         formData.setUuserid(account);
         formData.setUdate(now);
         formDataService.update(formData);
+    }
+
+    Task lockAndRecheckTask(FmProcessInstance process, String taskId, String account) throws ServiceException {
+        // Parallel branches share the same join. A sibling may have returned the task while we waited.
+        formDataService.lockByFormDataId(process.getTenantId(), process.getFormDataId());
+        return authorizedTask(taskId, account);
     }
 
     private Task authorizedTask(String taskId, String account) throws ServiceException {

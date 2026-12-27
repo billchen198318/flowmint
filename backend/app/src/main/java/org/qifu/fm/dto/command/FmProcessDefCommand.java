@@ -7,5 +7,8 @@ public record FmProcessDefCommand(
         String processName,
         String category,
         Integer processSortOrder,
-        String description) {
+        String description,
+        ExpectedMaster expectedMaster) {
+
+    public record ExpectedMaster(String processName, String category, Integer processSortOrder, String description) {}
 }

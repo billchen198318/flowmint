@@ -14,7 +14,7 @@ public interface IFmAttachmentUploadLogicService {
             String tenantId, String formId, Integer formVersionNo) throws ServiceException;
 
     DefaultResult<FmAttachmentUploadView> upload(
-            String tenantId, String sessionId, String fieldKey, MultipartFile file)
+            String tenantId, String sessionId, String fieldKey, List<String> rowAttachmentIds, MultipartFile file)
             throws ServiceException;
 
     DefaultResult<List<FmAttachmentUploadView>> list(

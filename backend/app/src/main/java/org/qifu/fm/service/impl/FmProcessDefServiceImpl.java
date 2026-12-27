@@ -21,6 +21,12 @@ public class FmProcessDefServiceImpl extends BaseService<FmProcessDef, String>
     }
 
     @Override
+    @Transactional(readOnly = false)
+    public FmProcessDef selectForUpdate(String oid) {
+        return mapper.selectForUpdate(oid);
+    }
+
+    @Override
     protected IBaseMapper<FmProcessDef, String> getBaseMapper() {
         return mapper;
     }

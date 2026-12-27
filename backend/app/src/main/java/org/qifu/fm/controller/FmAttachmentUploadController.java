@@ -129,11 +129,12 @@ public class FmAttachmentUploadController extends CoreApiSupport {
             @RequestHeader("X-FlowMint-Tenant") String tenantId,
             @RequestParam String uploadSessionId,
             @RequestParam String fieldKey,
+            @RequestParam(required = false) List<String> rowAttachmentIds,
             @RequestParam MultipartFile file) {
         DefaultControllerJsonResultObj<FmAttachmentUploadView> result = initDefaultJsonResult();
         try {
             setDefaultResponseJsonResult(logicService.upload(
-                    tenantId, uploadSessionId, fieldKey, file), result);
+                    tenantId, uploadSessionId, fieldKey, rowAttachmentIds, file), result);
         } catch (Exception exception) {
             exceptionResult(result, exception);
         }
