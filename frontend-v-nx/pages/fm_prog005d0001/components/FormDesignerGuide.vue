@@ -63,7 +63,7 @@ onBeforeUnmount(() => {
             <ol>
               <li>先建立表單主檔並儲存；表單代碼建立後不可修改。</li>
               <li>建立或選取 <code>DRAFT</code> 版本，在「設計」模式編輯 Form.io Schema。</li>
-              <li>儲存草稿後切到「試跑」，輸入資料並按「驗證送出」。試跑不會建立正式單據。</li>
+              <li>儲存草稿後切到「試跑」，輸入資料並按「驗證送出」。試跑不會建立正式單據。按「重設試跑」可清除試填值並重新套用預設值。</li>
               <li>確認欄位、Data Action 與 JavaScript 後發布。已發布／退役版本只能唯讀預覽；修改須建立新草稿版本。</li>
             </ol>
           </section>
@@ -72,7 +72,7 @@ onBeforeUnmount(() => {
             <h3 class="h6">2. 拖拉欄位與欄位代碼</h3>
             <ul>
               <li>從左側工具箱拖入元件，點選元件設定 Label、Key、Default Value、Validation 與顯示條件。</li>
-              <li><strong>Key 是 API、流程條件、欄位權限、Mapping 與 JavaScript 使用的穩定識別</strong>；發布後不要任意改名或重複。</li>
+              <li><strong>Key 是 API、流程條件、欄位權限、Mapping 與 JavaScript 使用的穩定識別</strong>；改名或刪除前先找出引用位置，並同步更新顯示條件、欄位權限、資料綁定及腳本。</li>
               <li>Label 只供畫面顯示，不可拿 Label 當資料欄位名稱。需要改顯示文字時優先改 Label。</li>
               <li>必填、數值範圍、字數與格式應設定在元件 Validation；重要規則仍須由後端驗證。</li>
             </ul>
@@ -107,6 +107,7 @@ onBeforeUnmount(() => {
               <li>先在 Data Action 管理建立並發布 Action，再回表單選取同 Tenant 的固定發布版本。</li>
               <li>選擇觸發事件，將表單欄位映射為 Request；Response 只回填明確設定的目標欄位。</li>
               <li>狀態與錯誤目標欄位不可和回填目標衝突。切換 Action 或版本後，重新核對 Request／Response keys。</li>
+              <li>查詢成功但未回填時，先看錯誤提示，核對回應是否包含指定的欄位與資料列。修正輸入後再試，避免把畫面上的舊值當成新結果。</li>
               <li>QUERY 可用於查詢選項；異動型 Action 不應因畫面沒有更新就直接重送，須先確認前次執行結果。</li>
             </ol>
           </section>
@@ -124,7 +125,7 @@ onBeforeUnmount(() => {
           <section>
             <h3 class="h6">7. 試跑、發布與驗收</h3>
             <ul>
-              <li>試跑只在瀏覽器驗證目前草稿，不儲存、不送出正式資料，也不代表流程中的欄位權限已驗收。</li>
+              <li>試跑驗證目前表單。若腳本或綁定會呼叫外部服務，請使用測試資料。發布後仍須以申請人及簽核人分別檢查欄位權限與附件。</li>
               <li>發布會固定 Schema、UI Schema、Data Action Binding、Custom JavaScript 與內容 SHA-256，發布版本不可直接修改。</li>
               <li>發布前至少測試：必填與格式、Container／Grid、Data Action 成功與失敗、JavaScript lifecycle、附件限制及重設試跑。</li>
               <li>發布後須在 Workspace 以真實申請及待辦驗證起單、APPROVE／RESUBMIT、READ_ONLY、欄位權限、附件與多帳號操作。</li>

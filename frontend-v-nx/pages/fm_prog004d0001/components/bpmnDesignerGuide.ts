@@ -492,11 +492,11 @@ export const bpmnDesignerGuide: BpmnGuideSection[] = [
       ],
       [
         "簽核人解析預覽",
-        "使用已儲存的規則。先儲存草稿，輸入測試申請人帳號及 JSON 表單值，再按開始預覽，核對節點、Resolver、結果與簽核人。",
+        "儲存草稿後，輸入測試申請人帳號及 JSON 表單值，再按開始預覽。逐一核對節點、解析規則和簽核人。預覽列出原始候選人，正式派送還會套用自簽與重複簽核政策。修改草稿後請儲存並重新預覽。",
       ],
       [
         "發布草稿",
-        "會驗證 BPMN 允許元件、流程代碼、表單固定版本、Task Policy、Assignment、啟動規則與 Gateway。DATA_ACTION 會核對同 Tenant 的固定已發布版本與 Mapping；GROOVY 會重新編譯、檢查專用發布權限及 Runtime Readiness，並固定腳本、契約、內容 hash 與 manifest。全部成功才成為可執行版本。",
+        "發布前先確認草稿版本。若其他人已另存，請保留本機修改，重新載入並比對後再發布。系統會驗證 BPMN 允許元件、流程代碼、表單固定版本、Task Policy、Assignment、啟動規則與 Gateway。DATA_ACTION 會核對同 Tenant 的固定已發布版本與 Mapping；GROOVY 會重新編譯、檢查專用發布權限及 Runtime Readiness，並固定腳本、契約、內容 hash 與 manifest。全部成功才成為可執行版本。",
       ],
       [
         "SHA-256",
@@ -560,7 +560,7 @@ export const bpmnDesignerGuide: BpmnGuideSection[] = [
       ],
       [
         "流程停在匯合或自動節點",
-        "先檢查是否還有未完成的分支／會簽。Groovy 失敗請到「Incident 營運管理」的「Groovy 執行異常」查看原因；確認安全後才能沿用原輸入重試或依最新表單重算。Data Action 尚無相同的專屬補處理 UI。異動型工作不可因畫面未前進就重複發單。",
+        "先檢查是否還有未完成的分支／會簽。若最後一關接非同步工作，核准後可能仍顯示 RUNNING。請重新查看流程進度，等工作成功並走到結束事件後再核對表單及完成通知。Groovy 失敗請到「Incident 營運管理」的「Groovy 執行異常」查看原因；確認安全後才能沿用原輸入重試或依最新表單重算。Data Action 尚無相同的專屬補處理 UI。異動型工作不可因畫面未前進就重複發單。",
       ],
     ],
     notes: [

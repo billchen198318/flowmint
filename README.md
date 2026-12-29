@@ -359,7 +359,7 @@ FlowMint Phase 1～5 平台能力、Runtime／Workspace 重構及 AI 簽核解�
 - Phase 1～4 核心功能已完成。
 - Phase 5 營運功能已完成。
 - Workspace 已改為摘要與導覽，正式起單移至獨立申請中心及填單頁。
-- `FM_PROG007D0004`「我的流程紀錄」第一版及本機資料庫 Program／Menu／Role Permission 已完成，提供 `COMMON01` 一般使用者查詢本人申請、發起或簽核過的流程；真實一般帳號瀏覽器 E2E 尚未完成。
+- `FM_PROG007D0004`「我的流程紀錄」第一版及本機資料庫 Program／Menu／Role Permission 已完成，提供 `COMMON01` 一般使用者查詢本人申請、發起或簽核過的流程；已用 A01 一般帳號驗證已簽明細、未參與者拒絕存取及附件下載權限。
 - 共用單據編號、正式附件、申請追蹤、目前簽核人與 BPMN 流程進度已有 Java／Vue 實作與自動驗證；附件前端仍缺位元組進度、每檔大小／格式驗證狀態顯示及上傳中離頁提醒，詳見第 22 章。
 - A01 的請購、採購單、驗收單與公司名片 Form／Process 目前均已發布，Process 已部署至 Flowable；仍需以多帳號完成逐級核決、條件分支、退回重驗、附件、簽核流轉與流程進度的瀏覽器 E2E。
 - AI Provider 管理、OpenAI／Gemini／Groq／OpenRouter Adapter、Task AI 分析、快取與稽核已有第一版；冷卻時間／每日額度／呼叫限流及部分 Provider 回應大小保護仍未完整落地，且尚未使用真實 API Key 完成 Provider 與瀏覽器 E2E，不能標示為正式上線。
@@ -1473,6 +1473,7 @@ git diff --check
 - [部門人員與主管配置操作說明](backend/doc/37-部門人員與主管配置操作說明.md)
 - [表單 Custom JavaScript 規劃說明](backend/doc/FM_PROG005D0001_cust_js規劃說明.md)
 - [Data Action 使用說明](backend/doc/使用FM_PROG006D0002說明.md)
+- [系統內建說明與操作指南索引](backend/doc/43-系統內建說明與操作指南索引.md)
 
 ## License
 

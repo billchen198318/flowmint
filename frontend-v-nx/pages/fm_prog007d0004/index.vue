@@ -143,7 +143,7 @@ onMounted(async () => {
     <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
       <div>
         <h2 class="mb-1">我的流程紀錄</h2>
-        <p class="text-muted mb-0">查詢自己申請、發起或實際簽核處理過的流程。</p>
+        <p class="text-muted mb-0">查詢自己申請、發起或處理過的流程。已簽案件請選「我簽核的」再按「查看」，可唯讀查閱表單、歷程及有權限的附件。</p>
       </div>
       <div class="d-flex gap-2 flex-wrap">
         <span class="badge text-bg-primary fs-6">共 {{ summary.total }} 筆</span>

@@ -69,7 +69,8 @@ onBeforeUnmount(restore);
               <li>先建立並測試同 Tenant 的 DataSource Pool。</li>
               <li>選擇 Tenant、Pool 與 Action Type，設定穩定且唯一的 Action Code。</li>
               <li>定義 Request Mapping，再依執行順序建立一個或多個 SQL Step。</li>
-              <li>儲存草稿後執行 Preview；確認結果與 Rollback 行為，再發布固定版本。</li>
+              <li>按「儲存草稿」後執行 Preview，核對結果及 Rollback 行為。修改 SQL 或 Mapping 後須再次儲存，再按「發布版本」。</li>
+              <li>若提示尚未儲存，畫面會保留輸入。若提示草稿版本已變更，先保留自己的修改，再重新載入並比對最新內容。確認 SQL、參數和執行順序後重新試跑，才發布該版。</li>
               <li>已發布版本不可直接修改；後續異動會在新草稿版本完成並重新發布。</li>
             </ol>
           </section>
