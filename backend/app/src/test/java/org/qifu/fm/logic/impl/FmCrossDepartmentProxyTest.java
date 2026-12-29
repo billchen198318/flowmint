@@ -2,6 +2,7 @@ package org.qifu.fm.logic.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -11,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.flowable.engine.delegate.DelegateExecution;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.qifu.base.exception.ServiceException;
@@ -121,11 +123,95 @@ class FmCrossDepartmentProxyTest {
                 .candidates().stream().map(candidate -> candidate.account()).toList());
     }
 
+    @Test
+    void matchedAuthorityCannotDispatchOnlyTheFirstSuccessfulRule() throws Exception {
+        var first = limit("GTE", "manager");
+        first.setConditionConfig(json.writeValueAsString(Map.of("conditions",
+                List.of(Map.of("field", "form.totalAmountTwd", "operator", "GTE", "value", 0)))));
+        first.setRuleSeq(1);
+        var second = limit("GTE", "missing");
+        second.setRuleSeq(2);
+        second.setResolverConfig("{}");
+        var resolver = resolver(mock(IFmEmployeeOrgAssignmentService.class), List.of(first, second));
+        var approval = rule("amountApproval", "APPROVAL_AUTHORITY");
+        approval.setResolverConfig(json.writeValueAsString(Map.of("approvalAuthorityId", "limit")));
+        var high = Map.<String, Object>of("form", Map.of("totalAmountTwd", 50000));
+        var low = Map.<String, Object>of("form", Map.of("totalAmountTwd", 49999));
+        var failure = resolver.resolve(approval, "it", high);
+        assertEquals("NOT_FOUND", failure.resultStatus());
+        assertEquals(List.of(), failure.candidates());
+        assertTrue(failure.message().contains("規則序號 2"));
+        assertEquals("it-manager", resolver.resolve(approval, "it", low).candidates().getFirst().account());
+        first.setStopAfterApproval("Y");
+        assertEquals("it-manager", resolver.resolve(approval, "it", high).candidates().getFirst().account());
+        first.setStopAfterApproval("N");
+        approval.setFallbackConfig(json.writeValueAsString(Map.of("resolverType", "FIXED_ACCOUNT",
+                "resolverConfig", Map.of("accounts", List.of("backup")))));
+        assertEquals("backup", resolver.resolve(approval, "it", high).candidates().getFirst().account());
+        approval.setFallbackConfig(null);
+        second.setTargetRefId("director");
+        assertEquals(List.of("it-manager", "it-director"), resolver.resolve(approval, "it", high)
+                .candidates().stream().map(candidate -> candidate.account()).toList());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ASSIGNEE", "CANDIDATE"})
+    void publishChecksNestedAndFallbackLevelModes(String mode) throws Exception {
+        var service = mock(FmProcessDefLogicServiceImpl.class);
+        var rules = mock(IFmTaskAssignmentRuleService.class);
+        var policies = mock(IFmTaskPolicyService.class);
+        var limits = mock(IFmApprovalAuthorityRuleService.class);
+        ReflectionTestUtils.setField(service, "assignmentRuleService", rules);
+        ReflectionTestUtils.setField(service, "taskPolicyService", policies);
+        ReflectionTestUtils.setField(service, "approvalAuthorityRuleService", limits);
+        var version = new FmProcessVersion();
+        version.setTenantId("T");
+        version.setProcessDefId("PR");
+        version.setVersionNo(1);
+        var policy = new FmTaskPolicy();
+        policy.setTaskDefKey("amount");
+        policy.setAssignmentMode(mode);
+        var approval = rule("amount", "APPROVAL_AUTHORITY");
+        var config = Map.of("approvalAuthorityId", "limit");
+        approval.setResolverConfig(json.writeValueAsString(config));
+        var target = limit("GTE", "director");
+        when(limits.findByAuthority("T", "limit")).thenReturn(List.of(target));
+        when(rules.findByVersion("T", "PR", 1)).thenReturn(List.of(approval));
+        when(policies.findByVersion("T", "PR", 1)).thenReturn(List.of(policy));
+        Runnable publish = () -> ReflectionTestUtils.invokeMethod(service, "validateLevelMatchModesForPublish", version);
+        assertThrows(ServiceException.class, publish::run);
+        target.setStatus("INACTIVE");
+        publish.run();
+        target.setStatus("ACTIVE");
+        target.setResolverConfig("{}");
+        publish.run();
+        approval.setResolverType("TARGET_LEVEL_HEAD");
+        approval.setResolverConfig(target.getResolverConfig());
+        publish.run();
+        target.setResolverConfig(json.writeValueAsString(Map.of("levelMatchMode", "UP_TO_LEVEL")));
+        approval.setFallbackConfig(json.writeValueAsString(Map.of("resolverType", "APPROVAL_AUTHORITY",
+                "resolverConfig", config)));
+        assertThrows(ServiceException.class, publish::run);
+        approval.setFallbackConfig(null);
+        approval.setResolverConfig(target.getResolverConfig());
+        assertThrows(ServiceException.class, publish::run);
+        policy.setAssignmentMode("SEQUENTIAL");
+        publish.run();
+        approval.setResolverType("APPROVAL_AUTHORITY");
+        approval.setResolverConfig(json.writeValueAsString(config));
+        publish.run();
+    }
+
     private FmAssignmentResolverService resolver() throws Exception {
         return resolver(mock(IFmEmployeeOrgAssignmentService.class));
     }
 
     private FmAssignmentResolverService resolver(IFmEmployeeOrgAssignmentService assignments) throws Exception {
+        return resolver(assignments, List.of(limit("LT", "manager"), limit("GTE", "director")));
+    }
+
+    private FmAssignmentResolverService resolver(IFmEmployeeOrgAssignmentService assignments,
+            List<FmApprovalAuthorityRule> authorityRules) throws Exception {
         var employees = mock(IFmEmployeeService.class);
         var memberships = mock(IFmTenantAccountService.class);
         var heads = mock(IFmOrgUnitHeadService.class);
@@ -176,13 +262,19 @@ class FmCrossDepartmentProxyTest {
         });
         when(levels.selectListByParams(anyMap())).thenAnswer(call -> {
             String level = (String) ((Map<?, ?>) call.getArgument(0)).get("approvalLevelId");
+            if ("missing".equals(level)) {
+                var empty = new DefaultResult<List<FmOrgApprovalLevel>>();
+                empty.setValue(List.of());
+                return empty;
+            }
             var value = new FmOrgApprovalLevel();
+            value.setApprovalLevelId(level);
             value.setLevelName(level);
             value.setLevelOrder("director".equals(level) ? 1 : 2);
             return result(value);
         });
         when(authorities.selectListByParams(anyMap())).thenReturn(result(new FmApprovalAuthority()));
-        when(limits.findByAuthority("T", "limit")).thenReturn(List.of(limit("LT", "manager"), limit("GTE", "director")));
+        when(limits.findByAuthority("T", "limit")).thenReturn(authorityRules);
         return new FmAssignmentResolverService(employees, assignments, heads, units, null, null,
                 titles, levels, null, null, authorities, limits, new FmApprovalAuthorityConditionEvaluator(json),
                 memberships, json);

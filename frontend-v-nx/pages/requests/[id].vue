@@ -18,6 +18,7 @@ definePageMeta({ layout: "default", middleware: ["auth"] });
 const route = useRoute();
 const router = useRouter();
 const baseStore = useBaseStore();
+const historyMode = route.query.source === "history";
 const tenantId = String(route.query.tenant || "");
 const detail = ref<any>(null);
 const formHost = ref<HTMLElement | null>(null);
@@ -102,7 +103,7 @@ const load = async () => {
   }
   loading.value = true;
   try {
-    const response: any = await useApi("/fm/requests/mine/load", {
+    const response: any = await useApi(historyMode ? "/FM_PROG007D0004/load" : "/fm/requests/mine/load", {
       method: "POST",
       body: { processInstanceId: route.params.id },
       headers: { "X-FlowMint-Tenant": tenantId },
@@ -318,7 +319,7 @@ onBeforeUnmount(() => void destroyForm());
                   <span class="d-block small text-muted ms-4">{{ file.fieldKey }} · {{ file.fileSize }} bytes</span>
                 </button>
                 <button
-                  v-if="detail.request.instanceStatus === 'RUNNING' && file.deletable"
+                  v-if="!historyMode && detail.request.instanceStatus === 'RUNNING' && file.deletable"
                   type="button" class="btn btn-sm btn-outline-danger"
                   @click="deleteAttachment(file)">
                   刪除
@@ -327,7 +328,7 @@ onBeforeUnmount(() => void destroyForm());
             </div>
           </div>
           <div
-            v-if="detail.request.instanceStatus === 'RUNNING' && detail.request.ownerAccount === baseStore.userId"
+            v-if="!historyMode && detail.request.instanceStatus === 'RUNNING' && detail.request.ownerAccount === baseStore.userId"
             class="card border-danger-subtle shadow-sm mb-4"
           >
             <div class="card-header bg-white py-3"><strong>撤回申請</strong></div>
@@ -356,7 +357,7 @@ onBeforeUnmount(() => void destroyForm());
             </div>
           </div>
           <div
-            v-if="detail.request.instanceStatus === 'RUNNING' && detail.request.initiatorAccount === baseStore.userId && detail.request.ownerAccount !== baseStore.userId"
+            v-if="!historyMode && detail.request.instanceStatus === 'RUNNING' && detail.request.initiatorAccount === baseStore.userId && detail.request.ownerAccount !== baseStore.userId"
             class="card border-warning-subtle shadow-sm mb-4"
           >
             <div class="card-header bg-white py-3"><strong>取消代申請流程</strong></div>

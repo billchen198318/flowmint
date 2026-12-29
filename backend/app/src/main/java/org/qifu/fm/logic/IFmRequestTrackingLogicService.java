@@ -17,6 +17,9 @@ public interface IFmRequestTrackingLogicService {
     DefaultResult<FmRequestTrackDetailView> load(
             String tenantId, String processInstanceId) throws ServiceException;
 
+    DefaultResult<FmRequestTrackDetailView> loadHistory(
+            String tenantId, String processInstanceId) throws ServiceException;
+
     DefaultResult<FmRequestProcessDiagramView> diagram(
             String tenantId, String processInstanceId) throws ServiceException;
 

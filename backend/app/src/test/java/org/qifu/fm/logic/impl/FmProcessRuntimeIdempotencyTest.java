@@ -17,10 +17,12 @@ import org.qifu.base.model.DefaultResult;
 import org.qifu.fm.dto.command.FmProcessSubmitCommand;
 import org.qifu.fm.dto.view.FmProcessSubmitView;
 import org.qifu.fm.entity.FmFormData;
+import org.qifu.fm.entity.FmFormSnapshot;
 import org.qifu.fm.entity.FmProcessInstance;
 import org.qifu.fm.entity.FmProcessVersion;
 import org.qifu.fm.entity.FmTenant;
 import org.qifu.fm.service.IFmFormDataService;
+import org.qifu.fm.service.IFmFormSnapshotService;
 import org.qifu.fm.service.IFmProcessInstanceService;
 import org.qifu.fm.service.IFmTenantService;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -39,7 +41,7 @@ class FmProcessRuntimeIdempotencyTest {
     }
 
     @Test
-    void replayRequiresSameProcessDefinition() throws Exception {
+    void replayRequiresSameProcessAndOriginalSubmissionEvenAfterCorrection() throws Exception {
         IFmFormDataService forms = mock(IFmFormDataService.class);
         IFmProcessInstanceService processes = mock(IFmProcessInstanceService.class);
         IFmTenantService tenants = mock(IFmTenantService.class);
@@ -53,7 +55,15 @@ class FmProcessRuntimeIdempotencyTest {
         form.setOwnerAccount("applicant");
         form.setFormDataId("FORM_DATA");
         form.setBusinessKey("BUSINESS_KEY");
-        form.setDataContent("{\"subject\":\"same\"}");
+        form.setDataContent("{\"subject\":\"corrected\"}");
+        var snapshots = mock(IFmFormSnapshotService.class);
+        var audit = new FmRuntimeAuditLogicServiceImpl(
+                forms, snapshots, null, null, null, null, null, null, null);
+        var original = new FmFormSnapshot();
+        original.setDataContent("{\"subject\":\"same\"}");
+        Map<String, Object> criteria = Map.of("tenantId", "TENANT", "processInstanceId", "INSTANCE_A",
+                "formDataId", "FORM_DATA", "actionType", "SUBMIT");
+        when(snapshots.selectListByParams(criteria)).thenReturn(result(List.of(original)));
         FmProcessInstance process = new FmProcessInstance();
         process.setProcessDefId("PROCESS_A");
         process.setProcessVersionNo(1);
@@ -65,7 +75,7 @@ class FmProcessRuntimeIdempotencyTest {
         FmProcessRuntimeLogicServiceImpl logic = new FmProcessRuntimeLogicServiceImpl(
                 null, null, null, null, null, null, null, null, forms, processes,
                 null, null, null, null, null, null, null, null, tenants, null,
-                null, null, new ObjectMapper(), null, null);
+                audit, null, new ObjectMapper(), null, null);
         FmProcessSubmitCommand otherProcess = new FmProcessSubmitCommand(
                 "TENANT", "PROCESS_B", "SHARED_FORM", 1, "SAME_KEY",
                 "applicant", Map.of("subject", "same"), null, 1);
@@ -81,11 +91,21 @@ class FmProcessRuntimeIdempotencyTest {
         assertEquals("INSTANCE_A", logic.submitAs(sameProcess, "starter")
                 .getValue().processInstanceId());
 
+        var corrected = new FmProcessSubmitCommand(
+                "TENANT", "PROCESS_A", "SHARED_FORM", 1, "SAME_KEY",
+                "applicant", Map.of("subject", "corrected"), null, 1);
+        assertThrows(ServiceException.class, () -> logic.submitAs(corrected, "starter"));
+        assertThrows(ServiceException.class, () -> logic.submitAs(sameProcess, "other"));
         FmProcessSubmitCommand changedVersion = new FmProcessSubmitCommand(
                 "TENANT", "PROCESS_A", "SHARED_FORM", 1, "SAME_KEY",
                 "applicant", Map.of("subject", "same"), null, 2);
         assertThrows(ServiceException.class, () -> logic.submitAs(changedVersion, "starter"));
         tenant.setStatus("INACTIVE");
+        assertThrows(ServiceException.class, () -> logic.submitAs(sameProcess, "starter"));
+        tenant.setStatus("ACTIVE");
+        when(snapshots.selectListByParams(criteria)).thenReturn(result(List.of()));
+        assertThrows(ServiceException.class, () -> logic.submitAs(corrected, "starter"));
+        when(snapshots.selectListByParams(criteria)).thenReturn(result(List.of(original, original)));
         assertThrows(ServiceException.class, () -> logic.submitAs(sameProcess, "starter"));
     }
 

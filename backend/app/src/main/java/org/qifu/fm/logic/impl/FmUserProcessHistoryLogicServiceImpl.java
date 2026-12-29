@@ -98,7 +98,7 @@ public class FmUserProcessHistoryLogicServiceImpl implements IFmUserProcessHisto
     public DefaultResult<FmRequestTrackDetailView> load(
             String tenantId, String processInstanceId) throws ServiceException {
         tenantAccessGuard.requireAccess(tenantId);
-        return trackingLogicService.load(tenantId, processInstanceId);
+        return trackingLogicService.loadHistory(tenantId, processInstanceId);
     }
 
     @Override

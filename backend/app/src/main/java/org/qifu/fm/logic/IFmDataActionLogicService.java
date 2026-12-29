@@ -23,7 +23,7 @@ public interface IFmDataActionLogicService {
 	DefaultResult<FmDataActionView> load(String oid, String message)
 			throws ServiceException;
 
-	DefaultResult<FmDataActionView> publish(String oid)
+	DefaultResult<FmDataActionView> publish(String oid, Integer expectedLockVersion)
 			throws ServiceException;
 
 	DefaultResult<FmDataActionExecutionView> preview(String tenantId, String actionId,

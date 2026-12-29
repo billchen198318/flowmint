@@ -242,7 +242,7 @@ onBeforeUnmount(() => {
                 <tbody>
                   <tr><td><code>onFormLoad(ctx)</code></td><td>表單建立與 submission 設定後</td><td>適合初始化與資料查詢</td></tr>
                   <tr><td><code>onFieldChange(ctx)</code></td><td>可編輯表單的 Form.io change 事件</td><td>異動資訊在 <code>ctx.changed</code>；READ_ONLY 不綁定此事件</td></tr>
-                  <tr><td><code>beforeSubmit(ctx)</code></td><td>Designer「驗證送出」、正式起單，以及待辦 APPROVE／RESUBMIT 前</td><td>可回傳 <code>false</code>、<code>{ valid: false, message }</code> 或 throw 阻止送出；REJECT／RETURN 不執行</td></tr>
+                  <tr><td><code>beforeSubmit(ctx)</code></td><td>Designer「驗證送出」、正式起單，以及待辦 APPROVE／RESUBMIT 前</td><td>涉及金額連動時，先依目前明細重算，再檢查手填總額。可回傳 <code>false</code>、<code>{ valid: false, message }</code> 或 throw 阻止送出；REJECT／RETURN 不執行</td></tr>
                   <tr><td><code>afterSubmit(ctx)</code></td><td>正式起單或 APPROVE／RESUBMIT 的後端 API 成功後</td><td><code>ctx.response</code> 含 API 回應；Designer 試跑不執行，失敗也不會回滾已完成交易</td></tr>
                   <tr><td><code>onDataActionSuccess(ctx)</code></td><td>Binding 或 <code>ctx.executeDataAction()</code> 成功後</td><td>提供 actionCode、actionVersion、request、response；Binding 另提供 bindingId</td></tr>
                   <tr><td><code>onDataActionError(ctx)</code></td><td>Binding 或 <code>ctx.executeDataAction()</code> 失敗後</td><td>錯誤在 <code>ctx.error</code>；hook 內再呼叫 Data Action 不會遞迴觸發同類 hook</td></tr>
@@ -258,7 +258,7 @@ onBeforeUnmount(() => {
               <table class="table table-sm table-bordered align-middle">
                 <thead><tr><th>Variable</th><th>說明</th></tr></thead>
                 <tbody>
-                  <tr><td><code>ctx.mode</code></td><td><code>DESIGNER_PREVIEW</code>、<code>RUNTIME_START</code>、<code>RUNTIME_TASK</code> 或 <code>READ_ONLY</code></td></tr>
+                  <tr><td><code>ctx.mode</code></td><td><code>DESIGNER_PREVIEW</code> 試跑、<code>RUNTIME_START</code> 新申請、<code>RUNTIME_TASK</code> 待辦與補件、<code>READ_ONLY</code> 唯讀。只在新申請帶入的預設值，請先判斷模式，避免覆蓋補件或歷程資料。</td></tr>
                   <tr><td><code>ctx.tenantId</code></td><td>目前 Tenant ID</td></tr>
                   <tr><td><code>ctx.formId</code> / <code>ctx.formCode</code> / <code>ctx.versionNo</code></td><td>表單與版本資訊；部分 Runtime 的 formCode 可能為空字串</td></tr>
                   <tr><td><code>ctx.form</code></td><td>Form.io form instance</td></tr>

@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import org.flowable.common.engine.api.delegate.event.FlowableEventListener;
 import org.flowable.spring.SpringProcessEngineConfiguration;
 import org.flowable.spring.boot.EngineConfigurationConfigurer;
-import org.qifu.fm.service.IFmProcessInstanceService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -15,13 +14,13 @@ public class FmProcessCompletionConfiguration {
 
     @Bean
     public EngineConfigurationConfigurer<SpringProcessEngineConfiguration> processCompletionConfigurer(
-            ObjectProvider<IFmProcessInstanceService> processInstances) {
+            ObjectProvider<FmProcessCompletionService> completion) {
         return configuration -> {
             var listeners = new ArrayList<FlowableEventListener>();
             if (configuration.getEventListeners() != null) {
                 listeners.addAll(configuration.getEventListeners());
             }
-            listeners.add(new FmProcessCompletionListener(processInstances));
+            listeners.add(new FmProcessCompletionListener(completion));
             configuration.setEventListeners(listeners);
         };
     }

@@ -299,7 +299,7 @@ public class FmOrgDutyLogicServiceImpl implements IFmOrgDutyLogicService {
 		List<FmEmployeeOrgAssignment> assignments = assignmentService
 				.selectListByParams(params, "IS_PRIMARY DESC,EFFECTIVE_FROM", "ASC").getValue();
 		Map<String, FmEmployee> employees = employeeService
-				.selectListByParams(Map.of("tenantId", duty.getTenantId(), "status", "ACTIVE"),
+				.selectListByParams(new HashMap<>(Map.of("tenantId", duty.getTenantId(), "status", "ACTIVE")),
 						"EMPLOYEE_NO", "ASC").getValue().stream()
 				.collect(Collectors.toMap(FmEmployee::getEmployeeId, Function.identity()));
 		Map<String, String> labels = new HashMap<>();

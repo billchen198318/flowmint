@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hydrateAttachmentFields, useRuntimeAttachments } from "../composables/useRuntimeAttachments.ts";
+import { attachmentLocations, hydrateAttachmentFields, serializeAttachmentFields, useRuntimeAttachments } from "../composables/useRuntimeAttachments.ts";
 
 for (const type of ["datagrid", "editgrid"]) {
   test(type + " nested attachment follows its row after deletion and reload", () => {
@@ -78,3 +78,27 @@ test("table attachments keep their container path alongside textareas", () => {
   assert.equal(file.hidden, true);
   assert.deepEqual(runtime.attachmentFields.value.map(f => f.stateKey), ["card.proof"]);
 });
+
+for (const type of ["datagrid", "editgrid"]) {
+  test(type + " task approval preserves row ownership and stored file order", () => {
+    const schema = [
+      { type: "file", key: "cover" },
+      { type: "container", key: "box", components: [
+        { type, key: "items", components: [{ type: "file", key: "proof" }] },
+      ] },
+    ];
+    const data = { cover: ["d", "c"], box: { items: [
+      { proof: ["b", "a"] }, { proof: ["e"] }, { proof: [] }, { note: "no files" },
+    ] } };
+    const files = ["a", "b", "c", "d", "e", "extra"].map(attachmentId => ({
+      attachmentId, fileName: "same.png", fieldKey: ["c", "d"].includes(attachmentId) ? "cover" : "proof",
+    }));
+    const form = hydrateAttachmentFields(data, schema, files);
+    assert.equal(form.box.items[0].proof[0].url, "#flowmint-attachment-b");
+    assert.equal(form.box.items[1].proof[0].url, "#flowmint-attachment-e");
+    assert.equal(attachmentLocations(data, schema).get("e"), "box / items / 第 2 列 / proof");
+    assert.deepEqual(serializeAttachmentFields(form, schema), data);
+    assert.equal(form.box.items[0].proof[0].name, "same.png");
+    assert.deepEqual(serializeAttachmentFields(data, schema), data);
+  });
+}

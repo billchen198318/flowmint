@@ -38,5 +38,7 @@ public interface IFmProcessInstanceService extends IBaseService<FmProcessInstanc
 
     List<FmUserProcessHistoryRow> userHistory(Map<String, Object> parameters);
 
+    List<String> signedFieldPolicies(Map<String, Object> parameters);
+
     long countUserHistory(Map<String, Object> parameters);
 }

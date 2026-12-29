@@ -1753,19 +1753,43 @@ public class FmProcessDefLogicServiceImpl implements IFmProcessDefLogicService {
     }
 
     private boolean usesUpToLevel(FmTaskAssignmentRule rule) throws ServiceException {
+        var mapper = new tools.jackson.databind.ObjectMapper();
         try {
-            tools.jackson.databind.JsonNode config = new tools.jackson.databind.ObjectMapper().readTree(
-                    StringUtils.defaultIfBlank(rule.getResolverConfig(), "{}"));
-            if ("TARGET_LEVEL_HEAD".equals(rule.getResolverType())) {
-                return "UP_TO_LEVEL".equals(
-                        config.path("levelMatchMode").asString("EXACT"));
+            if (usesUpToLevel(rule.getTenantId(), rule.getResolverType(),
+                    mapper.readTree(StringUtils.defaultIfBlank(rule.getResolverConfig(), "{}")), mapper)) {
+                return true;
             }
-            return false;
+            if (StringUtils.isBlank(rule.getFallbackConfig())) {
+                return false;
+            }
+            var fallback = mapper.readTree(rule.getFallbackConfig());
+            return usesUpToLevel(rule.getTenantId(), fallback.path("resolverType").asString(),
+                    fallback.path("resolverConfig"), mapper);
         } catch (ServiceException exception) {
             throw exception;
         } catch (Exception exception) {
             throw new ServiceException("無法檢查簽核層級匹配模式");
         }
+    }
+
+    private boolean usesUpToLevel(String tenantId, String type,
+            tools.jackson.databind.JsonNode config, tools.jackson.databind.ObjectMapper mapper)
+            throws ServiceException {
+        if ("TARGET_LEVEL_HEAD".equals(type)) {
+            return "UP_TO_LEVEL".equals(config.path("levelMatchMode").asString("EXACT"));
+        }
+        if ("APPROVAL_AUTHORITY".equals(type)) {
+            for (var target : approvalAuthorityRuleService.findByAuthority(
+                    tenantId, config.path("approvalAuthorityId").asString())) {
+                if ("ACTIVE".equals(target.getStatus()) && "APPROVAL_LEVEL".equals(target.getTargetType())
+                        && StringUtils.isNotBlank(target.getResolverConfig())
+                        && "UP_TO_LEVEL".equals(mapper.readTree(target.getResolverConfig())
+                                .path("levelMatchMode").asString("EXACT"))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private void validateGatewayFormFieldsForPublish(FmProcessVersion version)

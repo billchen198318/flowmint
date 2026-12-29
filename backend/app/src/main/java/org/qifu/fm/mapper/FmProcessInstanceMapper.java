@@ -32,5 +32,7 @@ public interface FmProcessInstanceMapper extends IBaseMapper<FmProcessInstance, 
 
     List<FmUserProcessHistoryRow> selectUserHistory(Map<String, Object> parameters);
 
+    List<String> signedFieldPolicies(Map<String, Object> parameters);
+
     long countUserHistory(Map<String, Object> parameters);
 }

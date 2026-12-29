@@ -1,6 +1,8 @@
 package org.qifu.fm.logic;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -15,6 +17,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.qifu.base.model.DefaultResult;
+import org.qifu.base.exception.ServiceException;
 import org.qifu.fm.domain.dataaction.FmDataActionExecutor;
 import org.qifu.fm.domain.dataaction.FmDataActionSqlValidator;
 import org.qifu.fm.dto.command.FmDataActionCommand;
@@ -41,6 +44,16 @@ class FmDataActionVersionIsolationTest {
     private final FmDataActionLogicServiceImpl logic = new FmDataActionLogicServiceImpl(
             actions, versions, steps, pools, mock(FmDataActionSqlValidator.class),
             executor, new ObjectMapper());
+
+    @Test
+    void rejectsMissingOrStalePublishVersionBeforeReadingDraft() throws Exception {
+        var current = action();
+        current.setLockVersion(2);
+        when(actions.selectByPrimaryKey("oid")).thenReturn(result(current));
+        assertThrows(ServiceException.class, () -> logic.publish("oid", null));
+        assertThrows(ServiceException.class, () -> logic.publish("oid", 1));
+        verifyNoInteractions(versions, steps);
+    }
 
     @Test
     void publishedExecutionReadsVersionConfigurationAfterMasterChanges() throws Exception {

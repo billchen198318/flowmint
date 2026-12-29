@@ -2,11 +2,15 @@ package org.qifu.fm.logic;
 
 import java.util.Date;
 
+import org.qifu.base.exception.ServiceException;
 import org.qifu.fm.dto.command.FmAssignmentSnapshotCommand;
 import org.qifu.fm.entity.FmFormData;
 import org.qifu.fm.entity.FmTaskAssignmentSnapshot;
 
 public interface IFmRuntimeAuditLogicService {
+
+    String originalSubmissionContent(String tenantId, String processInstanceId, String formDataId)
+            throws ServiceException;
 
     String recordAssignmentSnapshot(FmAssignmentSnapshotCommand command, Date now);
 

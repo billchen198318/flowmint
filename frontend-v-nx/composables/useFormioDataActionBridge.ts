@@ -97,6 +97,7 @@ export const useFormioDataActionBridge = () => {
             toast.warning("Data Action 執行中，但畫面狀態更新失敗");
           }
 
+          let applyingResponse = false;
           let execution: Awaited<ReturnType<typeof execute>>;
           try {
             execution = await execute(binding, {
@@ -105,9 +106,17 @@ export const useFormioDataActionBridge = () => {
               requestData: request,
             });
             if (!isActive()) return;
+            applyingResponse = true;
+            applyResponse(binding, execution, submissionData);
+            if (binding.statusTarget) {
+              setFormDataPath(submissionData, binding.statusTarget, "SUCCESS");
+            }
+            await refreshSubmission(formio, submissionData);
           } catch (error: unknown) {
             if (!isActive()) return;
-            const message = error instanceof Error ? error.message : "Data Action 執行失敗";
+            const message = applyingResponse
+              ? `Data Action 回填失敗：${error instanceof Error ? error.message : "未知錯誤"}`
+              : error instanceof Error ? error.message : "Data Action 執行失敗";
             if (binding.statusTarget) {
               setFormDataPath(submissionData, binding.statusTarget, "ERROR");
             }
@@ -131,25 +140,10 @@ export const useFormioDataActionBridge = () => {
             } catch {
               // Preserve the original Data Action error shown below.
             }
-            toast.error(escapeQifuHtmlMsg(message));
+            if (isActive()) toast.error(escapeQifuHtmlMsg(message));
             return;
           }
 
-          try {
-            if (!isActive()) return;
-            applyResponse(binding, execution, submissionData);
-            if (binding.statusTarget) {
-              setFormDataPath(submissionData, binding.statusTarget, "SUCCESS");
-            }
-            await refreshSubmission(formio, submissionData);
-            if (!isActive()) return;
-          } catch (error) {
-            toast.warning(
-              `Data Action 已執行成功，但結果套用失敗：${
-                error instanceof Error ? error.message : "未知錯誤"
-              }`,
-            );
-          }
           if (!isActive()) return;
           try {
             await runLifecycle?.("onDataActionSuccess", {

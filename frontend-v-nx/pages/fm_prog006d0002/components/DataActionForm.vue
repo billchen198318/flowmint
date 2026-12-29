@@ -122,11 +122,13 @@ const tenantPost = (path: string, body: unknown = {}) =>
     body,
   );
 
+let savedDraft = "";
 const apply = (value: DataActionForm) => {
   form.value = {
     ...value,
     steps: (value.steps || []).map((step) => ({ ...step })),
   };
+  savedDraft = JSON.stringify(form.value);
   checkFields.value = {};
   previewResult.value = null;
 };
@@ -258,10 +260,31 @@ const save = async () => {
   }
 };
 
-const publish = async () => {
+const isSavedDraft = () => {
+  if (JSON.stringify(form.value) === savedDraft) return true;
+  toast.warning("有尚未儲存的修改，請先儲存草稿再發布。");
+  return false;
+};
+
+const confirmPublish = () => {
+  if (!isSavedDraft()) return;
+  const { oid, lockVersion } = form.value;
+  confirmFire(
+    "發布後此版本的 SQL 將鎖定，確定發布？",
+    () => publish(oid, lockVersion),
+    oid,
+  );
+};
+
+const publish = async (oid: string, lockVersion: number) => {
+  if (!isSavedDraft()) return;
+  if (oid !== form.value.oid || lockVersion !== form.value.lockVersion) {
+    toast.warning("草稿已變更，請重新確認發布。");
+    return;
+  }
   showLoading();
   try {
-    const response = await post("/publish", { oid: form.value.oid });
+    const response = await post("/publish", { oid, lockVersion });
     if (response.data?.success !== import.meta.env.VITE_SUCCESS_FLAG) {
       toast.warning(
         escapeQifuHtmlMsg(response.data?.message || "發布 Data Action 失敗"),
@@ -742,13 +765,7 @@ onMounted(async () => {
     <button
       v-if="props.edit && form.draftVersionNo"
       class="btn btn-success"
-      @click="
-        confirmFire(
-          '發布後此版本的 SQL 將鎖定，確定發布？',
-          publish,
-          form.oid,
-        )
-      "
+      @click="confirmPublish"
     >
       <i class="bi bi-cloud-upload"></i>
       發布版本

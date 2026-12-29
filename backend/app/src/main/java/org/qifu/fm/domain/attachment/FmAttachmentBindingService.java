@@ -49,13 +49,54 @@ public class FmAttachmentBindingService {
             }
             return;
         }
-        MapSqlParameterSource sessionParameters = new MapSqlParameterSource()
-                .addValue("tenantId", tenantId)
-                .addValue("uploadSessionId", uploadSessionId)
-                .addValue("account", account)
-                .addValue("formId", formId)
-                .addValue("formVersionNo", formVersionNo)
-                .addValue("now", now);
+        bindFiles(tenantId, uploadSessionId, account, formId, formVersionNo, formDataId, now,
+                schemaContent, formData, List.of());
+    }
+
+    public void bindTaskUpdate(String tenantId, String uploadSessionId, String account,
+            String formId, Integer formVersionNo, String formDataId, Date now,
+            String schemaContent, Map<String, Object> saved, Map<String, Object> submitted) {
+        Set<String> previous = submittedFiles(schemaContent, saved);
+        Set<String> requested = submittedFiles(schemaContent, submitted);
+        // Moving the same IDs between rows can change a row's total byte count.
+        if (StringUtils.isBlank(uploadSessionId)
+                && (saved.equals(submitted) || (previous.isEmpty() && requested.isEmpty()))) {
+            return;
+        }
+
+        var params = new MapSqlParameterSource()
+                .addValue("tenantId", tenantId).addValue("formDataId", formDataId)
+                .addValue("account", account).addValue("now", now);
+        var current = jdbcTemplate.queryForList("""
+                SELECT ATTACHMENT_ID, FIELD_KEY, FILE_SIZE
+                  FROM fm_attachment
+                 WHERE TENANT_ID = :tenantId AND FORM_DATA_ID = :formDataId
+                   AND STATUS = 'ACTIVE'
+                 FOR UPDATE
+                """, params);
+        var retained = new java.util.ArrayList<Map<String, Object>>();
+        var removed = new java.util.ArrayList<String>();
+        for (var file : current) {
+            String id = String.valueOf(file.get("ATTACHMENT_ID"));
+            String key = file.get("FIELD_KEY") + "\u0000" + id;
+            if (!previous.contains(key)) continue;
+            if (requested.contains(key)) retained.add(file);
+            else removed.add(id);
+        }
+        bindFiles(tenantId, uploadSessionId, account, formId, formVersionNo, formDataId, now,
+                schemaContent, submitted, retained);
+        if (!removed.isEmpty()) {
+            int changed = jdbcTemplate.update("""
+                    UPDATE fm_attachment
+                       SET STATUS = 'DELETED', UUSERID = :account, UDATE = :now
+                     WHERE TENANT_ID = :tenantId AND FORM_DATA_ID = :formDataId
+                       AND ATTACHMENT_ID IN (:removed) AND STATUS = 'ACTIVE'
+                    """, params.addValue("removed", removed));
+            if (changed != removed.size()) throw new ServiceException("附件狀態已變更，請重新載入");
+        }
+    }
+
+    private List<Map<String, Object>> temporaryFiles(MapSqlParameterSource sessionParameters) {
         List<String> sessions = jdbcTemplate.queryForList("""
                 SELECT OID
                   FROM fm_attachment_upload_session
@@ -72,7 +113,7 @@ public class FmAttachmentBindingService {
             throw new ServiceException("附件上傳階段不存在、已逾期或不屬於目前使用者");
         }
 
-        List<Map<String, Object>> files = jdbcTemplate.queryForList("""
+        return jdbcTemplate.queryForList("""
                 SELECT OID, ATTACHMENT_ID, FIELD_KEY, FILE_OID, FILE_NAME,
                        CONTENT_TYPE, FILE_SIZE, CONTENT_SHA256, SCAN_STATUS
                   FROM fm_attachment_upload_file
@@ -81,10 +122,26 @@ public class FmAttachmentBindingService {
                    AND FILE_STATUS = 'TEMPORARY'
                  ORDER BY CDATE, OID
                 """, sessionParameters);
+    }
+
+    private void bindFiles(String tenantId, String uploadSessionId, String account,
+            String formId, Integer formVersionNo, String formDataId, Date now,
+            String schemaContent, Map<String, Object> formData, List<Map<String, Object>> retained) {
+        MapSqlParameterSource sessionParameters = new MapSqlParameterSource()
+                .addValue("tenantId", tenantId)
+                .addValue("uploadSessionId", uploadSessionId)
+                .addValue("account", account)
+                .addValue("formId", formId)
+                .addValue("formVersionNo", formVersionNo)
+                .addValue("now", now);
+        List<Map<String, Object>> files = StringUtils.isBlank(uploadSessionId)
+                ? List.of() : temporaryFiles(sessionParameters);
+        var combined = new java.util.ArrayList<>(retained);
+        combined.addAll(files);
         Map<String, Long> sizes = new java.util.HashMap<>();
         Map<String, Long> fieldBytes = new java.util.HashMap<>();
         Map<String, Integer> fieldCounts = new java.util.HashMap<>();
-        for (Map<String, Object> file : files) {
+        for (Map<String, Object> file : combined) {
             if (!(file.get("FILE_SIZE") instanceof Number size) || size.longValue() < 0
                     || size.longValue() > FmAttachmentLimits.MAX_BYTES) {
                 throw new ServiceException("附件大小不符合限制");
@@ -96,7 +153,7 @@ public class FmAttachmentBindingService {
             }
             sizes.put(field + "\u0000" + file.get("ATTACHMENT_ID"), size.longValue());
         }
-        assertMatchingFiles(submittedFiles(schemaContent, formData, sizes), files);
+        assertMatchingFiles(submittedFiles(schemaContent, formData, sizes), combined);
         if (files.stream().anyMatch(file -> !"CLEAN".equals(file.get("SCAN_STATUS")))) {
             throw new ServiceException("附件尚未通過安全檢查，無法送出表單");
         }
@@ -104,6 +161,7 @@ public class FmAttachmentBindingService {
             throw new IllegalStateException("附件正式綁定必須在資料庫交易中執行");
         }
 
+        if (StringUtils.isBlank(uploadSessionId)) return;
         for (Map<String, Object> file : files) {
             String fileOid = String.valueOf(file.get("FILE_OID"));
             storageService.verifyTemporary(tenantId, uploadSessionId, fileOid,

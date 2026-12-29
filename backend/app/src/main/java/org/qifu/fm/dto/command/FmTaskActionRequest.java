@@ -9,5 +9,6 @@ public record FmTaskActionRequest(
         String reason,
         String targetTaskDefKey,
         Integer formRevisionNo,
-        Map<String, Object> formData) {
+        Map<String, Object> formData,
+        String uploadSessionId) {
 }

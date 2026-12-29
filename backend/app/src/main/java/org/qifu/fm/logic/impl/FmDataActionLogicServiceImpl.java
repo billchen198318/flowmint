@@ -147,10 +147,13 @@ public class FmDataActionLogicServiceImpl
 
 	@Override
 	@Transactional(readOnly = false, rollbackFor = Exception.class)
-	public DefaultResult<FmDataActionView> publish(String oid)
+	public DefaultResult<FmDataActionView> publish(String oid, Integer expectedLockVersion)
 			throws ServiceException {
 		FmDataAction action = actionService.selectByPrimaryKey(oid)
 				.getValueEmptyThrowMessage();
+		if (expectedLockVersion == null || !expectedLockVersion.equals(action.getLockVersion())) {
+			throw new ServiceException("草稿版本已變更或缺少版本資訊，請重新載入確認後再發布");
+		}
 		FmDataActionVersion draft = requireDraft(action);
 		FmDataAction publishedAction = actionForVersion(action, draft);
 		List<FmDataActionStep> steps = loadSteps(action.getTenantId(),
@@ -169,7 +172,6 @@ public class FmDataActionLogicServiceImpl
 		copyConfig(publishedAction, action);
 		action.setCurrentVersionNo(draft.getVersionNo());
 		action.setStatus("ACTIVE");
-		Integer expectedLockVersion = action.getLockVersion();
 		if (!actionService.updateOptimistic(action, expectedLockVersion)) {
 			throw new ServiceException("Data Action 已被其他使用者修改，請重新載入");
 		}

@@ -55,12 +55,22 @@ const downloadOpenApi = () => {
 };
 const copyCurl = async () => {
   if (!selected.value) return;
+  const submit = selected.value.path === externalPrefix + "/runtime/requests/submit";
+  const data = submit ? {
+    processDefId: "{PROCESS_DEF_ID}",
+    formId: "{FORM_ID}",
+    initiatorAccount: "{INITIATOR}",
+    applicantAccount: "{APPLICANT}",
+    submission: {},
+  } : {};
+  const body = JSON.stringify({ requestTime: new Date().toISOString(), data });
   const command = [
-    `curl -X POST '${window.location.origin}${selected.value.path}'`,
+    `curl -X POST '${backendBase || window.location.origin}${selected.value.path}'`,
     "  -H 'Authorization: Bearer {YOUR_API_KEY}'",
     "  -H 'Content-Type: application/json'",
     "  -H 'X-Request-Id: {YOUR_REQUEST_ID}'",
-    "  --data '{\"requestTime\":\"2026-08-29T12:00:00+08:00\",\"data\":{}}'",
+    ...(submit ? ["  -H 'Idempotency-Key: {YOUR_IDEMPOTENCY_KEY}'"] : []),
+    `  --data '${body}'`,
   ].join(" \\\n");
   await navigator.clipboard.writeText(command);
   toast.success("cURL 已複製，API Key 保留為安全 placeholder。");
@@ -110,13 +120,14 @@ onMounted(load);
       </button>
     </div>
     <div class="card-body">
+      <p>先選取下方端點，核對 Request 和回應格式，再複製 cURL。範例是指令範本，請替換佔位符並依所選端點填寫 data。金鑰請由執行環境提供。</p>
       <dl class="row mb-0">
         <dt class="col-md-3">Base URL／版本</dt><dd class="col-md-9"><code>/api/fm/external/v1</code>／v1</dd>
         <dt class="col-md-3">認證</dt><dd class="col-md-9"><code>Authorization: Bearer {YOUR_API_KEY}</code></dd>
-        <dt class="col-md-3">共同 Header</dt><dd class="col-md-9"><code>Content-Type: application/json</code>、選用 <code>X-Request-Id</code>；發單另用 <code>Idempotency-Key</code></dd>
-        <dt class="col-md-3">編碼／時間</dt><dd class="col-md-9">UTF-8；時間使用 ISO-8601 並附 offset，建議 Asia/Taipei（UTC+08:00）。</dd>
-        <dt class="col-md-3">安全與重送</dt><dd class="col-md-9">API Key 不得放入 URL 或 Log。Timeout 後僅能使用相同 Idempotency-Key 重送發單；撤銷後立即失效。</dd>
-        <dt class="col-md-3">配額</dt><dd class="col-md-9">依 Tenant、Client、Key 與 Endpoint 套用分鐘／每日限制；429 後應退避重試。</dd>
+        <dt class="col-md-3">共同 Header</dt><dd class="col-md-9"><code>Content-Type: application/json</code>、選用 <code>X-Request-Id</code>；發單必填 <code>Idempotency-Key</code>（最多 200 字元），每筆新申請使用不同的鍵。</dd>
+        <dt class="col-md-3">編碼／時間</dt><dd class="col-md-9">UTF-8。發單的 requestTime 使用含時區的 ISO-8601 時間，與伺服器時間相差不得超過 5 分鐘。</dd>
+        <dt class="col-md-3">安全與重送</dt><dd class="col-md-9">API Key 不得放入 URL 或 Log。發單逾時時，保留原請求內容與 Idempotency-Key，先查核結果。若需重送，沿用原鍵與相同的 data，並更新 requestTime，避免重複起單。</dd>
+        <dt class="col-md-3">配額</dt><dd class="col-md-9">同一 Tenant 下的同一 Client 共用每分鐘與每日配額。收到 429 時先確認達到哪一項上限，等到下一個計算週期再試。</dd>
       </dl>
     </div>
   </div>

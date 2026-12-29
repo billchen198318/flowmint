@@ -11,23 +11,20 @@ import org.flowable.common.engine.api.delegate.event.FlowableEventListener;
 import org.flowable.common.engine.api.delegate.event.FlowableEventType;
 import org.flowable.engine.delegate.DelegateExecution;
 import org.flowable.engine.delegate.event.FlowableProcessEngineEvent;
-import org.qifu.fm.service.IFmProcessInstanceService;
 import org.springframework.beans.factory.ObjectProvider;
 
 /** Keeps the FlowMint process projection aligned when Flowable finishes asynchronously. */
 public class FmProcessCompletionListener implements FlowableEventListener {
 
-    static final String UPDATE_ACCOUNT = "flowable-process-end";
-
-    private final ObjectProvider<IFmProcessInstanceService> processInstances;
+    private final ObjectProvider<FmProcessCompletionService> completion;
     private final Clock clock;
 
-    public FmProcessCompletionListener(ObjectProvider<IFmProcessInstanceService> processInstances) {
-        this(processInstances, Clock.systemUTC());
+    public FmProcessCompletionListener(ObjectProvider<FmProcessCompletionService> completion) {
+        this(completion, Clock.systemUTC());
     }
 
-    FmProcessCompletionListener(ObjectProvider<IFmProcessInstanceService> processInstances, Clock clock) {
-        this.processInstances = processInstances;
+    FmProcessCompletionListener(ObjectProvider<FmProcessCompletionService> completion, Clock clock) {
+        this.completion = completion;
         this.clock = clock;
     }
 
@@ -41,9 +38,9 @@ public class FmProcessCompletionListener implements FlowableEventListener {
         if (execution == null || blank(execution.getTenantId()) || blank(execution.getProcessInstanceId())) {
             return;
         }
-        processInstances.getObject().updateStatus(
+        completion.getObject().complete(
                 execution.getTenantId(), execution.getProcessInstanceId(),
-                "RUNNING", "COMPLETED", Date.from(clock.instant()), UPDATE_ACCOUNT);
+                Date.from(clock.instant()));
     }
 
     @Override

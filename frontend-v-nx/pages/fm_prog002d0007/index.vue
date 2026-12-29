@@ -181,6 +181,15 @@ onMounted(async () => {
   />
 
   <div class="container-fluid py-3">
+    <details class="card card-body mb-3">
+      <summary class="fw-semibold">組織配置與檢查順序</summary>
+      <ol class="mt-2 mb-0">
+        <li>選定 Tenant，在「部門與組織樹」由上而下建立部門，確認根部門與上級部門。</li>
+        <li>設定簽核層級與職稱，再到「員工與任職」確認主要任職、所屬部門、直屬主管和有效期間。</li>
+        <li>在「部門主管」指定主要主管（HEAD）。若流程依職務派送，另到「部門職務」設定擔任人。工作代理須核對期間及代理方向。</li>
+        <li>按「重新檢查」，逐項查看問題說明與建議處理。回維護頁修正後再檢查，最後到流程設計器用實際申請人預覽簽核人。</li>
+      </ol>
+    </details>
     <div class="card border-0 shadow-sm mb-4">
       <div class="card-body row g-3 align-items-end">
         <div class="col-lg-5">

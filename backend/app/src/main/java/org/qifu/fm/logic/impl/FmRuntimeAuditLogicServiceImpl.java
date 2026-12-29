@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import org.apache.commons.lang3.StringUtils;
+import org.qifu.base.exception.ServiceException;
 import org.qifu.fm.dto.command.FmAssignmentSnapshotCommand;
 import org.qifu.fm.dto.view.FmResolverCandidateView;
 import org.qifu.fm.entity.FmEmployeeOrgAssignment;
@@ -106,6 +107,24 @@ public class FmRuntimeAuditLogicServiceImpl implements IFmRuntimeAuditLogicServi
 					command, snapshotId, candidate, resultSeq++, now));
 		}
 		return snapshotId;
+	}
+
+	@Override
+	public String originalSubmissionContent(String tenantId, String processInstanceId, String formDataId)
+			throws ServiceException {
+		if (StringUtils.isAnyBlank(tenantId, processInstanceId, formDataId)) {
+			throw new ServiceException("起單快照查詢條件不完整");
+		}
+		Map<String, Object> parameters = new HashMap<>();
+		parameters.put("tenantId", tenantId);
+		parameters.put("processInstanceId", processInstanceId);
+		parameters.put("formDataId", formDataId);
+		parameters.put("actionType", FmTaskActionType.SUBMIT.name());
+		var snapshots = formSnapshotService.selectListByParams(parameters).getValue();
+		if (snapshots == null || snapshots.size() != 1) {
+			throw new ServiceException("無法確認唯一的起單快照，請核對原申請");
+		}
+		return snapshots.getFirst().getDataContent();
 	}
 
 	@Override

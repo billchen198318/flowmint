@@ -11,6 +11,10 @@ import {
   withoutFlowmintDisplayFields,
 } from "@/composables/useFlowmintSystemFields";
 import { useFormCustomJavascript } from "@/composables/useFormCustomJavascript";
+import RuntimeAttachmentFields from "@/components/flowmint/start/RuntimeAttachmentFields.vue";
+import {
+  attachmentLocations, hydrateAttachmentFields, serializeAttachmentFields, useRuntimeAttachments,
+} from "@/composables/useRuntimeAttachments";
 import { applyTaskFieldPolicy } from "@/composables/useTaskFieldPolicy";
 import type { FormScriptRunner } from "@/types/formCustomJavascript";
 
@@ -60,6 +64,27 @@ watch(selectedAiProviderCode, () => {
 const { attach: attachDataActionBridge } = useFormioDataActionBridge();
 const { attach: attachCustomJavascript } = useFormCustomJavascript();
 let formInstance: any = null;
+const {
+  attachmentFields, attachmentFiles, uploadSessionId, uploadBatchExpiresDate, uploadingField,
+  prepareAttachmentFields, resetAttachments, refreshAttachmentFields,
+  hasAttachmentFields, createUploadBatch, acceptedFileTypes, uploadAttachment, deleteAttachment,
+} = useRuntimeAttachments({
+  tenantId: ref(tenantId),
+  selectedForm: detail,
+  taskAttachments: attachments,
+  getFormInstance: () => formInstance,
+});
+const deletingAttachment = ref(false);
+const removeAttachment = async (field: any, file: any) => {
+  deletingAttachment.value = true;
+  try {
+    await deleteAttachment(field, file);
+  } catch {
+    toast.warning("附件移除失敗，請重試");
+  } finally {
+    deletingAttachment.value = false;
+  }
+};
 let detachDataActionBridge: (() => void) | null = null;
 let detachCustomJavascript: (() => Promise<void>) | null = null;
 let runCustomJavascript: FormScriptRunner | null = null;
@@ -133,6 +158,7 @@ const analyzeWithAi = async (forceRefresh = false) => {
   }
 };
 const destroyForm = async () => {
+  resetAttachments();
   detachDataActionBridge?.();
   detachDataActionBridge = null;
   await detachCustomJavascript?.();
@@ -142,46 +168,20 @@ const destroyForm = async () => {
   formInstance = null;
   if (formHost.value) formHost.value.innerHTML = "";
 };
-const hydrateAttachmentFields = (data: any) => {
-  const hydrated = { ...(data || {}) };
-  const attachmentsByField = attachments.value.reduce(
-    (groups: Record<string, any[]>, attachment: any) => {
-      (groups[attachment.fieldKey] ||= []).push(attachment);
-      return groups;
-    },
-    {},
-  );
-  for (const [fieldKey, fieldAttachments] of Object.entries(attachmentsByField)) {
-    const storedIds = Array.isArray(hydrated[fieldKey])
-      ? hydrated[fieldKey].map((item: any) =>
-        typeof item === "string" ? item : item?.attachmentId,
-      )
-      : [];
-    hydrated[fieldKey] = (fieldAttachments || [])
-      .filter((attachment: any) => storedIds.includes(attachment.attachmentId))
-      .map((attachment: any) => ({
-        attachmentId: attachment.attachmentId,
-        storage: "url",
-        name: attachment.fileName,
-        originalName: attachment.fileName,
-        size: Number(attachment.fileSize || 0),
-        type: attachment.contentType || "application/octet-stream",
-        url: `#flowmint-attachment-${attachment.attachmentId}`,
-      }));
-  }
-  return hydrated;
-};
-const serializeAttachmentFields = (data: Record<string, unknown>) => {
-  const serialized = { ...data };
-  for (const fieldKey of new Set(
-    attachments.value.map((attachment: any) => attachment.fieldKey),
-  )) {
-    serialized[fieldKey] = attachments.value
-      .filter((attachment: any) => attachment.fieldKey === fieldKey)
-      .map((attachment: any) => attachment.attachmentId);
-  }
-  return serialized;
-};
+const attachmentComponents = computed(() =>
+  JSON.parse(detail.value?.schemaContent || "{}").components || []);
+const fileLocations = computed(() =>
+  attachmentLocations(detail.value?.formData, attachmentComponents.value));
+const orderedAttachments = computed(() => {
+  const order = new Map(Array.from(fileLocations.value.keys(), (id, index) => [id, index] as const));
+  const position = (file: any) => order.get(file.attachmentId) ?? order.size;
+  return [...attachments.value].sort((a, b) => position(a) - position(b));
+});
+const submittedFormData = async () => serializeAttachmentFields(
+  withoutFlowmintDisplayFields((await formInstance?.submit?.())?.data),
+  attachmentComponents.value,
+);
+
 const handleFormAttachmentClick = (event: MouseEvent) => {
   const anchor = (event.target as HTMLElement | null)?.closest<HTMLAnchorElement>(
     'a[href^="#flowmint-attachment-"]',
@@ -204,6 +204,9 @@ const renderForm = async () => {
     JSON.parse(detail.value.schemaContent || "{}"),
     detail.value.fieldPolicy,
   );
+  if (!detail.value.parallelAddSignTask && !detail.value.addSignTask && !detail.value.delegatedTask) {
+    prepareAttachmentFields(schema);
+  }
   formInstance = await Formio.createForm(
     formHost.value,
     schema,
@@ -215,12 +218,17 @@ const renderForm = async () => {
   );
   const submission = {
     data: withFlowmintSystemFields(
-      hydrateAttachmentFields(detail.value.formData),
+      hydrateAttachmentFields(detail.value.formData, attachmentComponents.value, attachments.value),
       detail.value.task?.documentNumber,
     ),
   };
   formInstance.submission = submission;
   await formInstance.setSubmission?.(submission);
+  if (hasAttachmentFields()) {
+    refreshAttachmentFields();
+    formInstance.on("change", refreshAttachmentFields);
+    await createUploadBatch(false);
+  }
   let uiSchema: any = { engine: "FORMIO", version: 1 };
   try {
     uiSchema = JSON.parse(detail.value.uiSchemaContent || "{}");
@@ -262,7 +270,12 @@ const load = async () => {
       `/fm/attachments/tasks/${route.params.id}`,
       { headers: { "X-FlowMint-Tenant": tenantId } },
     );
-    attachments.value = ok(attachmentResponse) ? attachmentResponse.value || [] : [];
+    if (!ok(attachmentResponse)) {
+      detail.value = null;
+      toast.warning(attachmentResponse?.message || "無法載入待辦附件");
+      return;
+    }
+    attachments.value = attachmentResponse.value || [];
     actionType.value = response.value?.parallelAddSignTask
       ? "PARALLEL_AGREE"
       : response.value?.addSignTask
@@ -361,11 +374,25 @@ const submitActionOnce = async () => {
       actionType.value,
     );
     let editedFormData: Record<string, unknown> | null = null;
+    let sessionId: string | undefined;
     if (submitsForm) {
+      if (uploadingField.value || deletingAttachment.value) return;
+      if (attachmentFields.value.some(field => field.orphaned)) {
+        toast.warning("請先移除已刪除明細列的暫存附件");
+        return;
+      }
+      const hasTemporaryFiles = Object.values(attachmentFiles.value).flat()
+        .some(file => !fileLocations.value.has(file.attachmentId));
+      if (hasTemporaryFiles) {
+        const expires = Date.parse(uploadBatchExpiresDate.value);
+        if (!uploadSessionId.value || !Number.isFinite(expires) || expires <= Date.now()) {
+          await createUploadBatch(true);
+          return;
+        }
+        sessionId = uploadSessionId.value;
+      }
       try {
-        editedFormData = serializeAttachmentFields(withoutFlowmintDisplayFields(
-          (await formInstance?.submit?.())?.data,
-        ));
+        editedFormData = await submittedFormData();
       } catch {
         toast.warning("請完成表單必填欄位並確認格式");
         return;
@@ -387,9 +414,7 @@ const submitActionOnce = async () => {
         return;
       }
       try {
-        editedFormData = serializeAttachmentFields(withoutFlowmintDisplayFields(
-          (await formInstance?.submit?.())?.data,
-        ));
+        editedFormData = await submittedFormData();
       } catch {
         toast.warning("送出前處理後表單檢核未通過，請確認欄位內容");
         return;
@@ -447,6 +472,7 @@ const submitActionOnce = async () => {
           targetTaskDefKey: actionType.value === "RETURN" ? targetTaskDefKey.value : null,
           formRevisionNo: detail.value?.formRevisionNo,
           formData: editedFormData,
+          uploadSessionId: sessionId,
             });
     if (!ok(response)) {
       toast.warning(response?.message || "簽核處理失敗");
@@ -569,7 +595,19 @@ onBeforeUnmount(() => void destroyForm());
         <div class="col-xl-8">
           <div class="card border-0 shadow-sm">
             <div class="card-header bg-white py-3"><strong>{{ detail.formName }}</strong></div>
-            <div class="card-body p-4"><div ref="formHost" class="runtime-form" @click.capture="handleFormAttachmentClick"></div></div>
+            <div class="card-body p-4">
+              <div ref="formHost" class="runtime-form" @click.capture="handleFormAttachmentClick"></div>
+              <template v-if="attachmentFields.length && ['APPROVE', 'RESUBMIT'].includes(actionType)">
+                <p class="small text-muted mt-3">移除或替換附件會在送出成功後生效。重新載入可放棄尚未送出的變更。</p>
+                <button v-if="!uploadSessionId" type="button" class="btn btn-outline-primary" @click="createUploadBatch(false)">重試建立上傳批次</button>
+                <RuntimeAttachmentFields
+                  :fields="attachmentFields" :files="attachmentFiles"
+                  :upload-session-id="uploadSessionId" :uploading-field="uploadingField"
+                  :disabled="acting || deletingAttachment" :accepted-file-types="acceptedFileTypes"
+                  @upload="uploadAttachment" @delete="removeAttachment"
+                />
+              </template>
+            </div>
           </div>
           <div class="card border-0 shadow-sm mt-4">
             <div class="card-header bg-white py-3"><strong>簽核紀錄</strong></div>
@@ -682,13 +720,13 @@ onBeforeUnmount(() => void destroyForm());
             </div>
           </div>
           <div v-if="attachments.length" class="card border-0 shadow-sm mb-4">
-            <div class="card-header bg-white py-3"><strong>附件</strong></div>
+            <div class="card-header bg-white py-3"><strong>{{ attachmentFields.length ? "已保存附件" : "附件" }}</strong></div>
             <div class="list-group list-group-flush">
-              <button v-for="file in attachments" :key="file.attachmentId" type="button"
+              <button v-for="file in orderedAttachments" :key="file.attachmentId" type="button"
                 class="list-group-item list-group-item-action text-start"
                 @click="downloadAttachment(file)">
                 <i class="bi bi-paperclip me-2"></i>{{ file.fileName }}
-                <span class="d-block small text-muted ms-4">{{ file.fieldKey }} · {{ file.fileSize }} bytes</span>
+                <span class="d-block small text-muted ms-4">{{ fileLocations.get(file.attachmentId) || file.fieldKey }} · {{ file.fileSize }} bytes</span>
               </button>
             </div>
           </div>
@@ -887,7 +925,7 @@ onBeforeUnmount(() => void destroyForm());
               >
                 取消平行加簽
               </button>
-              <button v-else-if="detail.parallelAddSignDetail?.status !== 'WAITING'" type="button" class="btn btn-primary w-100" :disabled="acting" @click="submitAction">
+              <button v-else-if="detail.parallelAddSignDetail?.status !== 'WAITING'" type="button" class="btn btn-primary w-100" :disabled="acting || !!uploadingField || deletingAttachment" @click="submitAction">
                 <span v-if="acting" class="spinner-border spinner-border-sm me-2"></span>確認送出
               </button>
             </div>

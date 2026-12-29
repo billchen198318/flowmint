@@ -19,13 +19,16 @@ defineEmits<{
     <div v-for="field in fields" :key="field.stateKey" class="attachment-field">
       <label class="form-label fw-semibold">
         {{ field.label || field.key }}
+        <span v-for="(part, index) in field.path" :key="index">
+          <template v-if="typeof part === 'number'">（第 {{ part + 1 }} 列）</template>
+        </span>
         <span v-if="field.validate?.required" class="text-danger">*</span>
       </label>
       <input v-if="!field.orphaned"
         class="form-control"
         type="file"
         :accept="acceptedFileTypes(field)"
-        :disabled="!uploadSessionId || uploadingField === field.stateKey || disabled"
+        :disabled="!uploadSessionId || !!uploadingField || disabled"
         @change="$emit('upload', field, $event)"
       >
       <div v-if="!field.orphaned" class="form-text">
@@ -45,7 +48,7 @@ defineEmits<{
           <button
             type="button"
             class="btn btn-sm btn-outline-danger"
-            :disabled="disabled"
+            :disabled="disabled || !!uploadingField"
             @click="$emit('delete', field, file)"
           >
             刪除

@@ -34,7 +34,8 @@ class FmAttachmentDownloadServiceTest {
                     mock(TaskService.class),
                     new ObjectMapper(),
                     mock(org.qifu.fm.service.IFmTaskParallelAddSignService.class),
-                    mock(org.qifu.fm.service.IFmTaskParallelAddSignMemberService.class));
+                    mock(org.qifu.fm.service.IFmTaskParallelAddSignMemberService.class),
+                mock(org.qifu.fm.service.IFmProcessInstanceService.class));
 
     @Test
     void revokedTenantMembershipBlocksAllFormalAttachmentOperations() throws Exception {
@@ -46,11 +47,25 @@ class FmAttachmentDownloadServiceTest {
                 mock(FmAttachmentStorageService.class), mock(TaskService.class),
                 new ObjectMapper(),
                 mock(org.qifu.fm.service.IFmTaskParallelAddSignService.class),
-                mock(org.qifu.fm.service.IFmTaskParallelAddSignMemberService.class));
+                mock(org.qifu.fm.service.IFmTaskParallelAddSignMemberService.class),
+                mock(org.qifu.fm.service.IFmProcessInstanceService.class));
         assertThrows(ServiceException.class, () -> guarded.listByProcess("tenant", "process"));
         assertThrows(ServiceException.class, () -> guarded.listByTask("tenant", "task"));
         assertThrows(ServiceException.class, () -> guarded.download("tenant", "attachment"));
         assertThrows(ServiceException.class, () -> guarded.delete("tenant", "attachment"));
+    }
+
+    @Test
+    void historyNeedsAVisibleFieldOnAtLeastOneSignedTask() throws Exception {
+        String hidden = "{\"default\":\"HIDDEN\"}";
+        String limited = "{\"default\":\"NONE\",\"fields\":{\"receipt\":\"READ\"}}";
+        assertFalse(service.historyVisible(List.of(), "receipt"));
+        assertFalse(service.historyVisible(List.of("", hidden), "receipt"));
+        assertFalse(service.historyVisible(List.of(hidden, limited), "privateFile"));
+        assertTrue(service.historyVisible(List.of(hidden, limited), "receipt"));
+        String grid = "{\"default\":\"READ\",\"fields\":{\"rows[].proof\":\"HIDDEN\"}}";
+        assertFalse(service.historyVisible(List.of(grid), "proof"));
+        assertFalse(service.historyVisible(List.of("{}"), "proof"));
     }
 
     @Test
@@ -97,7 +112,8 @@ class FmAttachmentDownloadServiceTest {
                 jdbc, mock(org.qifu.fm.domain.tenant.FmTenantAccessGuard.class),
                 mock(FmAttachmentStorageService.class), tasks, new ObjectMapper(),
                 mock(org.qifu.fm.service.IFmTaskParallelAddSignService.class),
-                mock(org.qifu.fm.service.IFmTaskParallelAddSignMemberService.class));
+                mock(org.qifu.fm.service.IFmTaskParallelAddSignMemberService.class),
+                mock(org.qifu.fm.service.IFmProcessInstanceService.class));
         when(jdbc.queryForList(anyString(), any(MapSqlParameterSource.class),
                 eq(String.class))).thenReturn(List.of("{\"default\":\"READ\"}"));
         boolean readOnly = ReflectionTestUtils.invokeMethod(guarded,
