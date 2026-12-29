@@ -83,3 +83,39 @@ for (const type of ["datagrid", "editgrid"]) {
     assert.equal(runtime.attachmentFields.value.at(-1).stateKey, "orphan:a");
   });
 }
+
+test("task removal is staged and batch renewal keeps retained formal files", async () => {
+  const calls = [];
+  const sandbox = {
+    module: { exports: {} },
+    require: () => ({ ref, toast: { warning() {} } }),
+    useApi: async path => {
+      calls.push(path);
+      return { success: "Y", value: { uploadSessionId: "renewed" } };
+    },
+  };
+  vm.runInNewContext(code, sandbox);
+  const data = { proof: [{ attachmentId: "old" }, { attachmentId: "keep" }], locked: ["other"] };
+  const runtime = sandbox.module.exports.useRuntimeAttachments({
+    tenantId: ref("A01"), selectedForm: ref({ formId: "form", formVersionNo: 1 }),
+    getFormInstance: () => ({ submission: { data } }),
+    taskAttachments: ref(["old", "keep", "other"].map(attachmentId => ({ attachmentId }))),
+  });
+  runtime.prepareAttachmentFields({ components: [
+    { type: "file", key: "proof" },
+    { type: "file", key: "locked", disabled: true },
+    { type: "file", key: "hidden", hidden: true },
+  ] });
+  runtime.refreshAttachmentFields();
+  assert.deepEqual(Array.from(runtime.attachmentFields.value, field => field.key), ["proof"]);
+  await runtime.deleteAttachment(runtime.attachmentFields.value[0], { attachmentId: "old" });
+  assert.deepEqual(calls, []);
+  assert.deepEqual(Array.from(data.proof), ["keep"]);
+  data.proof.push("temporary");
+  runtime.attachmentFiles.value.proof.push({ attachmentId: "temporary" });
+  await runtime.createUploadBatch(true);
+  assert.deepEqual(calls, ["/fm/attachments/sessions"]);
+  assert.deepEqual(Array.from(data.proof), ["keep"]);
+  assert.deepEqual(data.locked, ["other"]);
+  assert.equal(runtime.attachmentFiles.value.proof[0].attachmentId, "keep");
+});

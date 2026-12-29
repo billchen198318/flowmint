@@ -16,7 +16,6 @@ import org.flowable.common.engine.api.delegate.event.FlowableEvent;
 import org.flowable.engine.delegate.DelegateExecution;
 import org.flowable.engine.delegate.event.FlowableProcessEngineEvent;
 import org.junit.jupiter.api.Test;
-import org.qifu.fm.service.IFmProcessInstanceService;
 import org.springframework.beans.factory.ObjectProvider;
 
 class FmProcessCompletionListenerTest {
@@ -25,8 +24,8 @@ class FmProcessCompletionListenerTest {
 
     @Test
     void completedProcessTransitionsRunningProjectionInSameCallback() {
-        IFmProcessInstanceService processes = mock(IFmProcessInstanceService.class);
-        ObjectProvider<IFmProcessInstanceService> provider = provider(processes);
+        FmProcessCompletionService completion = mock(FmProcessCompletionService.class);
+        ObjectProvider<FmProcessCompletionService> provider = provider(completion);
         FlowableProcessEngineEvent event = mock(FlowableProcessEngineEvent.class);
         DelegateExecution execution = mock(DelegateExecution.class);
         when(event.getType()).thenReturn(FlowableEngineEventType.PROCESS_COMPLETED);
@@ -36,14 +35,14 @@ class FmProcessCompletionListenerTest {
 
         new FmProcessCompletionListener(provider, Clock.fixed(NOW, ZoneOffset.UTC)).onEvent(event);
 
-        verify(processes).updateStatus("A01", "P1", "RUNNING", "COMPLETED",
-                Date.from(NOW), FmProcessCompletionListener.UPDATE_ACCOUNT);
+        verify(completion).complete("A01", "P1",
+                Date.from(NOW));
     }
 
     @Test
     void unrelatedAndUnmanagedEventsAreIgnored() {
-        IFmProcessInstanceService processes = mock(IFmProcessInstanceService.class);
-        ObjectProvider<IFmProcessInstanceService> provider = provider(processes);
+        FmProcessCompletionService completion = mock(FmProcessCompletionService.class);
+        ObjectProvider<FmProcessCompletionService> provider = provider(completion);
         FlowableEvent unrelated = mock(FlowableEvent.class);
         when(unrelated.getType()).thenReturn(FlowableEngineEventType.TASK_COMPLETED);
         new FmProcessCompletionListener(provider, Clock.fixed(NOW, ZoneOffset.UTC)).onEvent(unrelated);
@@ -56,15 +55,14 @@ class FmProcessCompletionListenerTest {
         when(execution.getProcessInstanceId()).thenReturn("P1");
         new FmProcessCompletionListener(provider, Clock.fixed(NOW, ZoneOffset.UTC)).onEvent(missingTenant);
 
-        verify(processes, never()).updateStatus(
-                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+        verify(completion, never()).complete(
+                org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test
     void subscribesOnlyToNormalProcessCompletionAndFailsTransactionOnError() {
-        var listener = new FmProcessCompletionListener(provider(mock(IFmProcessInstanceService.class)),
+        var listener = new FmProcessCompletionListener(provider(mock(FmProcessCompletionService.class)),
                 Clock.fixed(NOW, ZoneOffset.UTC));
 
         assertEquals(java.util.List.of(FlowableEngineEventType.PROCESS_COMPLETED), listener.getTypes());
@@ -73,8 +71,8 @@ class FmProcessCompletionListenerTest {
     }
 
     @SuppressWarnings("unchecked")
-    private static ObjectProvider<IFmProcessInstanceService> provider(IFmProcessInstanceService service) {
-        ObjectProvider<IFmProcessInstanceService> provider = mock(ObjectProvider.class);
+    private static ObjectProvider<FmProcessCompletionService> provider(FmProcessCompletionService service) {
+        ObjectProvider<FmProcessCompletionService> provider = mock(ObjectProvider.class);
         when(provider.getObject()).thenReturn(service);
         return provider;
     }

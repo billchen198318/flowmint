@@ -151,6 +151,13 @@ class FmMultiInstanceIncidentEngineTest {
                 assertEquals("bob", nextTasks.getFirst().getAssignee());
 
                 rule.setResolverType("APPROVAL_AUTHORITY");
+                when(resolver.resolve(any(), any(), any())).thenReturn(
+                        new FmResolverPreviewView("approval", 1, "APPROVAL_AUTHORITY",
+                                "NOT_FOUND", "核決規則序號 2 找不到主管", List.of()));
+                var missingLevel = engine.getRuntimeService().startProcessInstanceByKey(
+                        "miIncidentTest", variables);
+                assertEquals("approval__fmMiIncident", engine.getTaskService().createTaskQuery()
+                        .processInstanceId(missingLevel.getId()).singleResult().getTaskDefinitionKey());
                 policy.setDuplicatePolicy("SKIP_ALREADY_APPROVED");
                 var candidates = List.of(new FmResolverCandidateView("E1", "alice", "Alice"),
                         new FmResolverCandidateView("E2", "bob", "Bob"));

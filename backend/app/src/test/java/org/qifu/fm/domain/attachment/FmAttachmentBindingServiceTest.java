@@ -39,6 +39,51 @@ class FmAttachmentBindingServiceTest {
     Path temporaryDirectory;
 
     @Test
+    void taskUpdateChecksExistingReferencesAndCombinedLimits() {
+        var jdbc = mock(NamedParameterJdbcTemplate.class);
+        var binding = new FmAttachmentBindingService(jdbc, null, new ObjectMapper());
+        var existing = Map.<String, Object>of("FIELD_KEY", "proof", "ATTACHMENT_ID", "A", "FILE_SIZE", 700L);
+        var temporary = Map.<String, Object>of("FIELD_KEY", "proof", "ATTACHMENT_ID", "B", "FILE_SIZE", 600L);
+        when(jdbc.queryForList(anyString(), any(MapSqlParameterSource.class)))
+                .thenReturn(List.of(existing), List.of(existing), List.of(temporary));
+        when(jdbc.queryForList(anyString(), any(MapSqlParameterSource.class), eq(String.class)))
+                .thenReturn(List.of("session"));
+        String schema = """
+                {"components":[{"type":"file","key":"proof","multiple":true,
+                  "fileMaxSize":"1KB","flowmintMaxTotalSize":"1KB"}]}
+                """;
+        var saved = Map.<String, Object>of("proof", List.of("A"));
+        assertThrows(org.qifu.base.exception.ServiceException.class, () ->
+                binding.bindTaskUpdate("T", null, "user", "form", 1, "data", new Date(),
+                        schema, saved, Map.of("proof", List.of("foreign"))));
+        var error = assertThrows(org.qifu.base.exception.ServiceException.class, () ->
+                binding.bindTaskUpdate("T", "session", "user", "form", 1, "data", new Date(),
+                        schema, saved, Map.of("proof", List.of("A", "B"))));
+        assertTrue(error.getMessage().contains("總容量"));
+    }
+
+    @Test
+    void movingExistingAttachmentsBetweenRowsRechecksTotalBytes() {
+        var jdbc = mock(NamedParameterJdbcTemplate.class);
+        var binding = new FmAttachmentBindingService(jdbc, null, new ObjectMapper());
+        when(jdbc.queryForList(anyString(), any(MapSqlParameterSource.class))).thenReturn(List.of(
+                Map.of("FIELD_KEY", "proof", "ATTACHMENT_ID", "A", "FILE_SIZE", 700L),
+                Map.of("FIELD_KEY", "proof", "ATTACHMENT_ID", "B", "FILE_SIZE", 600L)));
+        String schema = """
+                {"components":[{"type":"datagrid","key":"rows","components":[
+                  {"type":"file","key":"proof","multiple":true,
+                   "fileMaxSize":"1KB","flowmintMaxTotalSize":"1KB"}]}]}
+                """;
+        var saved = Map.<String, Object>of("rows", List.of(
+                Map.of("proof", List.of("A")), Map.of("proof", List.of("B"))));
+        var merged = Map.<String, Object>of("rows", List.of(Map.of("proof", List.of("A", "B"))));
+        var error = assertThrows(org.qifu.base.exception.ServiceException.class, () ->
+                binding.bindTaskUpdate("T", null, "user", "form", 1, "data", new Date(),
+                        schema, saved, merged));
+        assertTrue(error.getMessage().contains("總容量"));
+    }
+
+    @Test
     void verifiesCountAndBytesPerSubmittedGridRow() throws Exception {
         var binding = new FmAttachmentBindingService(null, null, new ObjectMapper());
         var sizes = Map.of("proof\u0000A", 700L, "proof\u0000B", 600L, "proof\u0000C", 424L);

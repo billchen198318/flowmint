@@ -33,6 +33,7 @@ import org.qifu.fm.dto.view.FmTaskActionView;
 import org.qifu.fm.dto.view.FmTaskDetailView;
 import org.qifu.fm.dto.view.FmTaskHistoryView;
 import org.qifu.fm.dto.view.FmTaskInboxView;
+import org.qifu.fm.domain.attachment.FmAttachmentBindingService;
 import org.qifu.fm.domain.runtime.FmFormSubmissionValidator;
 import org.qifu.fm.domain.runtime.FmTaskFieldPolicyValidator;
 import org.qifu.fm.domain.runtime.FmTaskActionHookExecutor;
@@ -112,6 +113,7 @@ public class FmTaskRuntimeLogicServiceImpl implements IFmTaskRuntimeLogicService
     private final IFmTaskAssignmentRuleService assignmentRuleService;
     private final IFmRuntimeAuditLogicService auditLogicService;
     private final IFmParallelAddSignRuntimeLogicService parallelAddSignRuntimeLogicService;
+    private final FmAttachmentBindingService attachmentBindingService;
     private final FmFormSubmissionValidator formSubmissionValidator;
     private final FmTaskFieldPolicyValidator taskFieldPolicyValidator;
     private final FmTaskActionHookExecutor taskActionHookExecutor;
@@ -143,6 +145,7 @@ public class FmTaskRuntimeLogicServiceImpl implements IFmTaskRuntimeLogicService
             IFmTaskAssignmentRuleService assignmentRuleService,
             IFmRuntimeAuditLogicService auditLogicService,
             IFmParallelAddSignRuntimeLogicService parallelAddSignRuntimeLogicService,
+            FmAttachmentBindingService attachmentBindingService,
             FmFormSubmissionValidator formSubmissionValidator,
             FmTaskFieldPolicyValidator taskFieldPolicyValidator,
             FmTaskActionHookExecutor taskActionHookExecutor,
@@ -171,6 +174,7 @@ public class FmTaskRuntimeLogicServiceImpl implements IFmTaskRuntimeLogicService
         this.assignmentRuleService = assignmentRuleService;
         this.auditLogicService = auditLogicService;
         this.parallelAddSignRuntimeLogicService = parallelAddSignRuntimeLogicService;
+        this.attachmentBindingService = attachmentBindingService;
         this.formSubmissionValidator = formSubmissionValidator;
         this.taskFieldPolicyValidator = taskFieldPolicyValidator;
         this.taskActionHookExecutor = taskActionHookExecutor;
@@ -311,14 +315,11 @@ public class FmTaskRuntimeLogicServiceImpl implements IFmTaskRuntimeLogicService
                 process, task.getTaskDefinitionKey());
         validatePolicy(request, policy, process.getProcessInstanceId(),
                 task.getTaskDefinitionKey());
+        validateFormRevision(request, formData.getRevisionNo());
         claimIfRequired(task, account);
         Date now = new Date();
         FmFormVersion taskFormVersion = formVersion(tenantId, formRule);
         if (request.formData() != null) {
-            if (request.formRevisionNo() == null
-                    || !request.formRevisionNo().equals(formData.getRevisionNo())) {
-                throw new ServiceException("表單已被其他處理人更新，請重新載入後再操作");
-            }
             taskActionHookExecutor.execute(
                     taskFormVersion.getUiSchemaContent(),
                     FmTaskActionHookExecutor.BEFORE_FORM_UPDATE,
@@ -370,7 +371,7 @@ public class FmTaskRuntimeLogicServiceImpl implements IFmTaskRuntimeLogicService
                             "processInstanceId", process.getProcessInstanceId(),
                             "businessKey", formData.getBusinessKey()));
         }
-        if (Set.of("COMPLETED", "REJECTED").contains(status)) {
+        if ("REJECTED".equals(status)) {
             notificationPublisher.processStatusChanged(
                     tenantId, process.getProcessInstanceId(), status,
                     List.of(formData.getOwnerAccount(), process.getInitiatorAccount()),
@@ -673,8 +674,12 @@ public class FmTaskRuntimeLogicServiceImpl implements IFmTaskRuntimeLogicService
             if (completed == null || !"COMPLETED".equals(completed.getInstanceStatus())) {
                 throw new ServiceException("流程狀態已被其他操作更新");
             }
+            // The completion listener already updated the form and published notifications.
+            return "COMPLETED";
         }
         updateFormStatus(formData, "COMPLETED", account, now);
+        notificationPublisher.processStatusChanged(process.getTenantId(), process.getProcessInstanceId(),
+                "COMPLETED", List.of(formData.getOwnerAccount(), process.getInitiatorAccount()), account, now);
         return "COMPLETED";
     }
 
@@ -684,6 +689,17 @@ public class FmTaskRuntimeLogicServiceImpl implements IFmTaskRuntimeLogicService
                 request.taskId(), request.actionType())
                 || !ACTION_TYPES.contains(request.actionType())) {
             throw new ServiceException("簽核動作參數不正確");
+        }
+    }
+
+    static void validateFormRevision(FmTaskActionRequest request, Integer currentRevision)
+            throws ServiceException {
+        // Reject and return snapshot the stored form even though they cannot submit edits.
+        boolean requiresRevision = request.formData() != null
+                || "REJECT".equals(request.actionType()) || "RETURN".equals(request.actionType());
+        if (requiresRevision && (request.formRevisionNo() == null
+                || !request.formRevisionNo().equals(currentRevision))) {
+            throw new ServiceException("表單版次缺少或已變更，請重新載入後再操作");
         }
     }
 
@@ -734,6 +750,9 @@ public class FmTaskRuntimeLogicServiceImpl implements IFmTaskRuntimeLogicService
         var saved = parseData(formData.getDataContent());
         formSubmissionValidator.validateUpdate(formVersion.getSchemaContent(), request.formData(), saved);
         taskFieldPolicyValidator.validateChanges(fieldPolicy, saved, request.formData());
+        attachmentBindingService.bindTaskUpdate(formData.getTenantId(), request.uploadSessionId(), account,
+                formData.getFormId(), formData.getFormVersionNo(), formData.getFormDataId(), now,
+                formVersion.getSchemaContent(), saved, request.formData());
         formData.setDataContent(objectMapper.writeValueAsString(request.formData()));
         formData.setRevisionNo(formData.getRevisionNo() + 1);
         if ("RESUBMIT".equals(request.actionType())) {

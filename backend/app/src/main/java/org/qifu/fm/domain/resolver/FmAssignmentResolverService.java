@@ -214,11 +214,15 @@ public class FmAssignmentResolverService implements IFmAssignmentResolverService
                     assignment,
                     authorityRule);
             if (!"RESOLVED".equals(target.resultStatus()) || target.candidates().isEmpty()) {
-                complete = false;
+                return result(taskRule, "RESOLVED".equals(target.resultStatus()) ? "NOT_FOUND" : target.resultStatus(),
+                        "核決權限「" + authority.getAuthorityName() + "」規則序號 " + authorityRule.getRuleSeq()
+                                + "（" + authorityRule.getTargetType() + "）無法指派：" + target.message(),
+                        List.of());
             }
             for (FmResolverCandidateView candidate : target.candidates()) {
                 if (StringUtils.isBlank(candidate.account())) {
-                    complete = false;
+                    return result(taskRule, "NOT_FOUND", "核決規則序號 " + authorityRule.getRuleSeq()
+                            + " 的簽核人缺少帳號", List.of());
                 }
                 if (candidates.size() >= taskRule.getMaxResults()) {
                     complete = false;

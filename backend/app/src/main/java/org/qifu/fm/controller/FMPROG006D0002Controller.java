@@ -186,17 +186,19 @@ public class FMPROG006D0002Controller extends CoreApiSupport {
 	@ControllerMethodAuthority(programId = "FM_PROG006D0002U", check = true)
 	@PostMapping("/publish")
 	public ResponseEntity<DefaultControllerJsonResultObj<FmDataActionView>> publish(
-			@RequestBody Map<String, String> body) {
+			@RequestBody PublishRequest body) {
 		DefaultControllerJsonResultObj<FmDataActionView> result =
 				initDefaultJsonResult();
 		try {
 			setDefaultResponseJsonResult(
-					actionLogicService.publish(body.get("oid")), result);
+					actionLogicService.publish(body.oid(), body.lockVersion()), result);
 		} catch (Exception exception) {
 			exceptionResult(result, exception);
 		}
 		return ResponseEntity.ok(result);
 	}
+
+	public record PublishRequest(String oid, Integer lockVersion) {}
 
 	@ControllerMethodAuthority(programId = "FM_PROG006D0002E", check = true)
 	@PostMapping("/{actionId}/versions/{versionNo}/preview")

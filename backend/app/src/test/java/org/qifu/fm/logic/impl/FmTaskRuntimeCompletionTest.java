@@ -34,6 +34,33 @@ import org.springframework.test.util.ReflectionTestUtils;
 class FmTaskRuntimeCompletionTest {
 
     @Test
+    void rejectAndReturnRequireCurrentRevisionWithoutFormEdits() throws Exception {
+        for (String action : List.of("REJECT", "RETURN")) {
+            for (Integer revision : new Integer[] {null, 1, 3}) {
+                var request = new FmTaskActionRequest(
+                        "task-1", action, "comment", "reason", null, revision, null, null);
+                assertThrows(ServiceException.class,
+                        () -> FmTaskRuntimeLogicServiceImpl.validateFormRevision(request, 2));
+            }
+            var current = new FmTaskActionRequest(
+                    "task-1", action, "comment", "reason", null, 2, null, null);
+            FmTaskRuntimeLogicServiceImpl.validateFormRevision(current, 2);
+        }
+    }
+
+    @Test
+    void approvalWithoutEditsStillAllowsOmittedRevision() throws Exception {
+        var readOnly = new FmTaskActionRequest("task-1", "APPROVE", null, null, null, null, null, null);
+        FmTaskRuntimeLogicServiceImpl.validateFormRevision(readOnly, 2);
+        for (String action : List.of("APPROVE", "RESUBMIT")) {
+            var stale = new FmTaskActionRequest(
+                    "task-1", action, null, null, null, 1, Map.of("subject", "edit"), null);
+            assertThrows(ServiceException.class,
+                    () -> FmTaskRuntimeLogicServiceImpl.validateFormRevision(stale, 2));
+        }
+    }
+
+    @Test
     void rejectsTaskRemovedBySiblingWhileWaitingForFormLock() throws Exception {
         var fixture = fixture(null);
         fixture.process().setFormDataId("form-1");
@@ -81,7 +108,7 @@ class FmTaskRuntimeCompletionTest {
         for (String action : new String[] {"REJECT", "RETURN"}) {
             FmTaskActionRequest request = new FmTaskActionRequest(
                     "task-1", action, "comment", "reason", null, 1,
-                    Map.of("subject", "altered"));
+                    Map.of("subject", "altered"), null);
             assertThrows(ServiceException.class, () -> ReflectionTestUtils.invokeMethod(
                     logic, "validatePolicy", request, policy, "process-1", "review"));
         }
@@ -117,8 +144,8 @@ class FmTaskRuntimeCompletionTest {
                 fixture.formData, "applicant", fixture.now);
 
         assertEquals("COMPLETED", status);
-        assertEquals("COMPLETED", fixture.formData.getDataStatus());
-        verify(fixture.formDataService).update(fixture.formData);
+        org.mockito.Mockito.verifyNoInteractions(fixture.formDataService,
+                ReflectionTestUtils.getField(fixture.logic, "notificationPublisher"));
     }
 
     @Test
@@ -173,7 +200,9 @@ class FmTaskRuntimeCompletionTest {
         process.setTenantId("tenant-1");
         process.setProcessInstanceId("process-1");
         process.setInstanceStatus("RUNNING");
+        process.setInitiatorAccount("starter");
         FmFormData formData = new FmFormData();
+        formData.setOwnerAccount("applicant");
         formData.setDataStatus("SUBMITTED");
         Date now = new Date();
         return new Fixture(logic, task, process, formData, now,

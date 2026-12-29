@@ -26,6 +26,7 @@ import org.qifu.fm.dto.view.FmRequestProcessDiagramView;
 import org.qifu.fm.dto.view.FmRequestTrackView;
 import org.qifu.fm.dto.view.FmTaskActionView;
 import org.qifu.fm.dto.view.FmTaskActionResultView;
+import org.qifu.fm.domain.incident.FmAssignmentIncidentRecorder;
 import org.qifu.fm.domain.notification.FmNotificationPublisher;
 import org.qifu.fm.entity.FmFormData;
 import org.qifu.fm.entity.FmEmployee;
@@ -65,6 +66,7 @@ public class FmRequestTrackingLogicServiceImpl
         implements IFmRequestTrackingLogicService {
 
     private final TaskService taskService;
+    private final FmAssignmentIncidentRecorder incidentRecorder;
     private final IFmGroovyCancellationLogicService groovyCancellation;
     private final RuntimeService runtimeService;
     private final HistoryService historyService;
@@ -104,7 +106,9 @@ public class FmRequestTrackingLogicServiceImpl
             FmNotificationPublisher notificationPublisher,
             FmParallelAddSignLifecycleService parallelAddSignLifecycleService,
             IFmParallelAddSignRuntimeLogicService parallelAddSignRuntimeLogicService,
-            ObjectMapper objectMapper, IFmGroovyCancellationLogicService groovyCancellation) {
+            ObjectMapper objectMapper, IFmGroovyCancellationLogicService groovyCancellation,
+            FmAssignmentIncidentRecorder incidentRecorder) {
+        this.incidentRecorder = incidentRecorder;
         this.groovyCancellation = groovyCancellation;
         this.taskService = taskService;
         this.runtimeService = runtimeService;
@@ -164,6 +168,17 @@ public class FmRequestTrackingLogicServiceImpl
     @Override
     public DefaultResult<FmRequestTrackDetailView> load(
             String tenantId, String processInstanceId) throws ServiceException {
+        return detail(tenantId, processInstanceId, false);
+    }
+
+    @Override
+    public DefaultResult<FmRequestTrackDetailView> loadHistory(
+            String tenantId, String processInstanceId) throws ServiceException {
+        return detail(tenantId, processInstanceId, true);
+    }
+
+    private DefaultResult<FmRequestTrackDetailView> detail(
+            String tenantId, String processInstanceId, boolean history) throws ServiceException {
         if (StringUtils.isBlank(processInstanceId)) {
             throw new ServiceException("流程實例編號不可為空");
         }
@@ -171,7 +186,10 @@ public class FmRequestTrackingLogicServiceImpl
         FmProcessInstance process = requiredProcess(tenantId, processInstanceId);
         FmFormData formData = requiredFormData(tenantId, process.getFormDataId());
         if (!account.equals(process.getInitiatorAccount())
-                && !account.equals(formData.getOwnerAccount())) {
+                && !account.equals(formData.getOwnerAccount())
+                && (!history || processInstanceService.signedFieldPolicies(Map.of(
+                        "tenantId", tenantId, "processInstanceId", processInstanceId,
+                        "account", account)).isEmpty())) {
             throw new ServiceException("目前帳號無權查看此申請");
         }
         FmFormVersion formVersion = formVersion(
@@ -316,6 +334,8 @@ public class FmRequestTrackingLogicServiceImpl
             throw new ServiceException("流程狀態已變更，請重新整理後再試");
         }
         groovyCancellation.cancelForProcess(tenantId, processInstanceId);
+        incidentRecorder.ignoreOpenForProcess(tenantId, processInstanceId, account,
+                "PROCESS_" + actionType + ": " + reason, now);
         formData.setDataStatus("CANCELLED");
         formData.setUuserid(account);
         formData.setUdate(now);

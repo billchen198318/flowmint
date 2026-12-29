@@ -110,6 +110,11 @@ public class FmProcessInstanceServiceImpl extends BaseService<FmProcessInstance,
     }
 
     @Override
+    public List<String> signedFieldPolicies(Map<String, Object> parameters) {
+        return mapper.signedFieldPolicies(parameters);
+    }
+
+    @Override
     public long countUserHistory(Map<String, Object> parameters) {
         return mapper.countUserHistory(parameters);
     }

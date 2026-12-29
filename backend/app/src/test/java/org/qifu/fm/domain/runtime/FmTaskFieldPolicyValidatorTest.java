@@ -17,6 +17,18 @@ class FmTaskFieldPolicyValidatorTest {
             new FmTaskFieldPolicyValidator(new ObjectMapper());
 
     @Test
+    void editableGridCannotReplaceReadOnlyProof() {
+        String policy = """
+                {"default":"EDIT","fields":{"items[].proof":"READ"}}
+                """;
+        var saved = Map.<String, Object>of("items", List.of(Map.of("proof", List.of("A"))));
+        assertThrows(ServiceException.class, () -> validator.validateChanges(policy, saved,
+                Map.of("items", List.of(Map.of("proof", List.of("B"))))));
+        assertDoesNotThrow(() -> validator.validateChanges(policy, saved,
+                Map.of("items", List.of(Map.of("proof", List.of("A"), "note", "changed")))));
+    }
+
+    @Test
     void allowsOnlyEditFieldsToChange() {
         String policy = "{\"default\":\"READ\",\"fields\":{\"comment\":\"EDIT\"}}";
         assertDoesNotThrow(() -> validator.validateChanges(

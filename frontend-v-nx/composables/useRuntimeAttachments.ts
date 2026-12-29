@@ -4,6 +4,7 @@ import { toast } from "vue3-toastify";
 interface RuntimeAttachmentOptions {
   tenantId: Ref<string>;
   selectedForm: Ref<any>;
+  taskAttachments?: Ref<any[]>;
   getFormInstance: () => any;
 }
 
@@ -17,54 +18,77 @@ const ALLOWED_FILE_TYPES = [
 const tableCells = (rows: unknown): any[] =>
   Array.isArray(rows) ? rows.filter(Array.isArray).flat() : [];
 
-export const hydrateAttachmentFields = (data: any, components: any[], attachments: any[]) => {
-  const hydrated = JSON.parse(JSON.stringify(data || {}));
-  const attachmentsByField = attachments.reduce(
-    (groups: Record<string, any[]>, attachment: any) => {
-      (groups[attachment.fieldKey] ||= []).push(attachment);
-      return groups;
-    },
-    {},
-  );
-  const hydrateComponents = (components: any[], values: any) => {
-    if (!values || typeof values !== "object") return;
-    for (const component of components || []) {
-      const key = component.key;
-      if (component.type === "file") {
-        const stored = values?.[key];
-        const storedIds = (Array.isArray(stored) ? stored : stored ? [stored] : [])
-          .map((item: any) => typeof item === "string" ? item : item?.attachmentId);
-        values[key] = (attachmentsByField[key] || [])
-          .filter((attachment: any) => storedIds.includes(attachment.attachmentId))
-          .map((attachment: any) => ({
-            storage: "url",
-            name: attachment.fileName,
-            originalName: attachment.fileName,
-            size: Number(attachment.fileSize || 0),
-            type: attachment.contentType || "application/octet-stream",
-            url: `#flowmint-attachment-${attachment.attachmentId}`,
-          }));
-      } else if (component.type === "container") {
-        if (values?.[key] && typeof values[key] === "object") {
-          hydrateComponents(component.components || [], values[key]);
-        }
-      } else if (component.type === "datagrid" || component.type === "editgrid") {
-        if (Array.isArray(values?.[key])) {
-          values[key].forEach((row: any) =>
-            hydrateComponents(component.components || [], row));
-        }
-      } else {
-        hydrateComponents(component.components || [], values);
-        (component.columns || []).forEach((column: any) =>
-          hydrateComponents(column.components || [], values));
-        for (const cell of tableCells(component.rows)) {
-          hydrateComponents(cell?.components || [], values);
-        }
-      }
+const fieldId = (path: (string | number)[]) => path.map(String).join(".");
+const dataAt = (data: any, path: (string | number)[]) =>
+  path.reduce((value: any, key) => value?.[key], data);
+const expandFileFields = (components: any[], data: any,
+  parent: (string | number)[] = []): any[] =>
+  components.flatMap((item: any) => {
+    const path = [...parent, item.key];
+    if (item.type === "file") {
+      return [{ ...item, path, stateKey: fieldId(path) }];
     }
-  };
-  hydrateComponents(components, hydrated);
-  return hydrated;
+    if (item.type === "container") {
+      return expandFileFields(item.components || [], data?.[item.key] || {}, path);
+    }
+    if (item.type === "datagrid" || item.type === "editgrid") {
+      const rows = Array.isArray(data?.[item.key]) ? data[item.key] : [];
+      return rows.flatMap((row: any, index: number) =>
+        expandFileFields(item.components || [], row, [...path, index]));
+    }
+    return [
+      ...expandFileFields(item.components || [], data, parent),
+      ...(item.columns || []).flatMap((column: any) =>
+        expandFileFields(column.components || [], data, parent)),
+      ...tableCells(item.rows).flatMap(cell =>
+        expandFileFields(cell?.components || [], data, parent)),
+    ];
+  });
+
+const attachmentIds = (stored: any): string[] =>
+  (Array.isArray(stored) ? stored : stored ? [stored] : [])
+    .map(item => typeof item === "string" ? item : item?.attachmentId);
+
+const mapAttachmentFields = (data: any, components: any[],
+  convert: (ids: string[], key: string) => unknown[]) => {
+  const result = JSON.parse(JSON.stringify(data || {}));
+  for (const field of expandFileFields(components, result)) {
+    const owner = dataAt(result, field.path.slice(0, -1));
+    if (owner && Object.hasOwn(owner, field.key) && owner[field.key] != null) {
+      owner[field.key] = convert(attachmentIds(owner[field.key]), field.key);
+    }
+  }
+  return result;
+};
+
+export const hydrateAttachmentFields = (data: any, components: any[], attachments: any[]) => {
+  const byId = new Map(attachments.map(file => [file.attachmentId, file]));
+  return mapAttachmentFields(data, components, (ids, key) => ids.flatMap(attachmentId => {
+    const file = byId.get(attachmentId);
+    if (!file || file.fieldKey !== key) return [];
+    return [{
+      attachmentId,
+      storage: "url",
+      name: file.fileName,
+      originalName: file.fileName,
+      size: Number(file.fileSize || 0),
+      type: file.contentType || "application/octet-stream",
+      url: "#flowmint-attachment-" + attachmentId,
+    }];
+  }));
+};
+
+export const serializeAttachmentFields = (data: any, components: any[]) =>
+  mapAttachmentFields(data, components, ids => ids);
+
+export const attachmentLocations = (data: any, components: any[]) => {
+  const locations = new Map<string, string>();
+  for (const field of expandFileFields(components, data)) {
+    const label = field.path.map((part: string | number) =>
+      typeof part === "number" ? "第 " + (part + 1) + " 列" : part).join(" / ");
+    for (const id of attachmentIds(dataAt(data, field.path))) locations.set(id, label);
+  }
+  return locations;
 };
 
 export const useRuntimeAttachments = (options: RuntimeAttachmentOptions) => {
@@ -108,9 +132,6 @@ export const useRuntimeAttachments = (options: RuntimeAttachmentOptions) => {
       ...tableCells(item.rows).flatMap(cell => fileComponents(cell?.components || [])),
     ]);
 
-  const fieldId = (path: (string | number)[]) => path.map(String).join(".");
-  const dataAt = (data: any, path: (string | number)[]) =>
-    path.reduce((value: any, key) => value?.[key], data);
   const setAttachmentIds = (field: any, ids: string[]) => {
     const data = options.getFormInstance()?.submission?.data;
     if (!data) return false;
@@ -126,40 +147,22 @@ export const useRuntimeAttachments = (options: RuntimeAttachmentOptions) => {
     return true;
   };
 
-  const expandFileFields = (components: any[], data: any,
-    parent: (string | number)[] = []): any[] =>
-    components.flatMap((item: any) => {
-      const path = [...parent, item.key];
-      if (item.type === "file") {
-        return [{ ...item, path, stateKey: fieldId(path) }];
-      }
-      if (item.type === "container") {
-        return expandFileFields(item.components || [], data?.[item.key] || {}, path);
-      }
-      if (item.type === "datagrid" || item.type === "editgrid") {
-        const rows = Array.isArray(data?.[item.key]) ? data[item.key] : [];
-        return rows.flatMap((row: any, index: number) =>
-          expandFileFields(item.components || [], row, [...path, index]));
-      }
-      return [
-        ...expandFileFields(item.components || [], data, parent),
-        ...(item.columns || []).flatMap((column: any) =>
-          expandFileFields(column.components || [], data, parent)),
-        ...tableCells(item.rows).flatMap(cell =>
-          expandFileFields(cell?.components || [], data, parent)),
-      ];
-    });
+  const isFormal = (id: string) =>
+    options.taskAttachments?.value.some(file => file.attachmentId === id) ?? false;
+  const editableFields = (data: any) => expandFileFields(schemaComponents, data)
+    .filter(field => !options.taskAttachments || field.taskUpload);
 
   const rebuildAttachmentFields = (deletedId?: string) => {
     const data = options.getFormInstance()?.submission?.data || {};
-    const fields = expandFileFields(schemaComponents, data);
+    const fields = editableFields(data);
     const previousFields = attachmentFields.value;
     const previousFiles = attachmentFiles.value;
     const knownFiles = new Map(Object.values(attachmentFiles.value)
       .flat().map((file: any) => [file.attachmentId, file]));
+    for (const file of options.taskAttachments?.value || []) knownFiles.set(file.attachmentId, file);
     const nextFiles: Record<string, any[]> = {};
     fields.forEach((field: any) => {
-      let ids = dataAt(data, field.path);
+      let ids = attachmentIds(dataAt(data, field.path));
       if (deletedId && Array.isArray(ids) && ids.includes(deletedId)) {
         ids = ids.filter((id: string) => id !== deletedId);
         setAttachmentIds(field, ids);
@@ -172,7 +175,7 @@ export const useRuntimeAttachments = (options: RuntimeAttachmentOptions) => {
       .flat().map((file: any) => file.attachmentId));
     previousFields.forEach((field: any) => {
       (previousFiles[field.stateKey] || []).forEach((file: any) => {
-        if (file.attachmentId === deletedId || activeIds.has(file.attachmentId)) return;
+        if (file.attachmentId === deletedId || activeIds.has(file.attachmentId) || isFormal(file.attachmentId)) return;
         const orphanKey = `orphan:${file.attachmentId}`;
         fields.push({ ...field, stateKey: orphanKey, orphaned: true,
           label: field.orphaned ? field.label : `${field.label || field.key}（表單列已移除）` });
@@ -189,11 +192,17 @@ export const useRuntimeAttachments = (options: RuntimeAttachmentOptions) => {
     resetAttachments();
     schemaComponents = schema.components || [];
     const components = fileComponents(schemaComponents);
-    hasFileComponents = components.length > 0;
+    hasFileComponents = false;
     components.forEach((field: any) => {
+      if (options.taskAttachments) {
+        field.taskUpload = !field.disabled && !field.hidden;
+        if (!field.taskUpload) return;
+        field.clearOnHide = false;
+      }
+      hasFileComponents = true;
       field.hidden = true;
     });
-    attachmentFields.value = expandFileFields(schemaComponents, {});
+    attachmentFields.value = editableFields({});
     attachmentFiles.value = Object.fromEntries(
       attachmentFields.value.map((field: any) => [field.stateKey, []]));
   };
@@ -222,9 +231,11 @@ export const useRuntimeAttachments = (options: RuntimeAttachmentOptions) => {
       const formInstance = options.getFormInstance();
       attachmentFields.value.forEach((field: any) => {
         if (formInstance?.submission?.data && !field.orphaned) {
-          setAttachmentIds(field, []);
+          const retained = attachmentIds(dataAt(formInstance.submission.data, field.path)).filter(isFormal);
+          setAttachmentIds(field, retained);
         }
       });
+      refreshAttachmentFields();
       toast.warning("附件上傳批次已逾期，已建立新批次，請重新上傳附件");
     }
     return true;
@@ -309,7 +320,7 @@ export const useRuntimeAttachments = (options: RuntimeAttachmentOptions) => {
       body.append("fieldKey", field.key);
       if (field.path.some((segment: string | number) => typeof segment === "number")) {
         for (const item of attachmentFiles.value[field.stateKey] || []) {
-          body.append("rowAttachmentIds", item.attachmentId);
+          if (!isFormal(item.attachmentId)) body.append("rowAttachmentIds", item.attachmentId);
         }
       }
       body.append("file", file);
@@ -355,6 +366,11 @@ export const useRuntimeAttachments = (options: RuntimeAttachmentOptions) => {
     const generation = attachmentGeneration;
     const sessionId = uploadSessionId.value;
     const attachmentId = attachment.attachmentId;
+    if (isFormal(attachmentId)) {
+      // Keep the stored file available until the task transaction commits.
+      rebuildAttachmentFields(attachmentId);
+      return;
+    }
     const response: any = await attachmentPost("/sessions/files/delete", {
       uploadSessionId: sessionId,
       attachmentId,

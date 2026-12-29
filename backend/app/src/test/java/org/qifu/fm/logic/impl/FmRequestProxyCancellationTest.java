@@ -22,6 +22,7 @@ import org.qifu.base.exception.ServiceException;
 import org.qifu.base.model.DefaultResult;
 import org.qifu.core.model.User;
 import org.qifu.core.util.UserUtils;
+import org.qifu.fm.domain.incident.FmAssignmentIncidentRecorder;
 import org.qifu.fm.domain.notification.FmNotificationPublisher;
 import org.qifu.fm.domain.tenant.FmTenantStatusGuard;
 import org.qifu.fm.entity.FmFormData;
@@ -83,10 +84,11 @@ class FmRequestProxyCancellationTest {
             var notices = mock(FmNotificationPublisher.class);
             var parallel = mock(FmParallelAddSignLifecycleService.class);
             var groovy = mock(IFmGroovyCancellationLogicService.class);
+            var incidents = mock(FmAssignmentIncidentRecorder.class);
             var logic = new FmRequestTrackingLogicServiceImpl(engine.getTaskService(), runtime,
                     engine.getHistoryService(), accounts, mock(FmTenantStatusGuard.class), processes,
                     null, null, forms, null, null, null, null, null, audit, notices, parallel,
-                    null, null, groovy);
+                    null, null, groovy, incidents);
             var user = mock(User.class);
             users.when(UserUtils::getCurrentUser).thenReturn(user);
             for (String account : List.of("owner", "other")) {
@@ -99,7 +101,7 @@ class FmRequestProxyCancellationTest {
             assertThrows(ServiceException.class, () -> logic.cancel("T", id, "x".repeat(1001)));
             assertEquals(1, engine.getTaskService().createTaskQuery().processInstanceId(id).count());
             assertEquals("SUBMITTED", form.getDataStatus());
-            verifyNoInteractions(audit, notices, parallel, groovy);
+            verifyNoInteractions(audit, notices, parallel, groovy, incidents);
 
             var result = logic.cancel("T", id, "  cancel  ").getValue();
             assertEquals("CANCEL", result.actionType());
@@ -114,9 +116,11 @@ class FmRequestProxyCancellationTest {
                     eq(form), isNull(), any());
             verify(parallel).cancelWaitingForProcess("T", id, "PROCESS_CANCEL");
             verify(groovy).cancelForProcess("T", id);
+            verify(incidents).ignoreOpenForProcess(eq("T"), eq(id), eq("starter"),
+                    eq("PROCESS_CANCEL: cancel"), any());
             verify(notices).processStatusChanged(eq("T"), eq(id), eq("CANCELLED"),
                     eq(List.of("owner", "starter")), eq("starter"), any());
-            verifyNoMoreInteractions(audit, notices, parallel, groovy);
+            verifyNoMoreInteractions(audit, notices, parallel, groovy, incidents);
         } finally {
             engine.close();
         }

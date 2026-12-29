@@ -785,7 +785,9 @@ public class FmProcessRuntimeLogicServiceImpl
                 && command.ownerAccount().equals(formData.getOwnerAccount())
                 && initiatorAccount.equals(process.getInitiatorAccount())
                 && formData.getFormDataId().equals(process.getFormDataId())
-                && sameJson(formData.getDataContent(), command.formData());
+                && sameJson(runtimeAuditService.originalSubmissionContent(
+                        command.tenantId(), process.getProcessInstanceId(), formData.getFormDataId()),
+                        command.formData());
         if (!sameRequest) {
             throw new ServiceException(
                     "Idempotency key 已由另一筆不同的送單請求使用");
@@ -878,8 +880,19 @@ public class FmProcessRuntimeLogicServiceImpl
         value.setFormDataId(formData.getFormDataId());
         value.setInitiatorAccount(initiatorAccount);
         value.setInitiatorOrgUnitId(assignment.getOrgUnitId());
-        value.setInstanceStatus("RUNNING");
         value.setStartDate(now);
+        // A synchronous end event fires before this process row exists.
+        if (flowableInstance.isEnded()) {
+            Date ended = new Date();
+            value.setInstanceStatus("COMPLETED");
+            value.setEndDate(ended);
+            formData.setDataStatus("COMPLETED");
+            formData.setUuserid(initiatorAccount);
+            formData.setUdate(ended);
+            formDataService.update(formData);
+        } else {
+            value.setInstanceStatus("RUNNING");
+        }
         processInstanceService.insert(value);
         return value;
     }

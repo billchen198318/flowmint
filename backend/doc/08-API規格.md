@@ -6,6 +6,8 @@
 
 流程發布 `POST /api/FM_PROG004D0001/version/publish` 的請求範例為 `{"oid":"版本OID","expectedLockVersion":3,"initiatorAccount":"tester","formData":{"amount":1000}}`。有啟用指派規則時必須提供測試帳號與表單物件，無須欄位時使用 `{}`。後端以 `form` 包裝資料，逐條檢查啟用規則。發布必須傳入儲存草稿回應中同一 OID 的 `lockVersion` 作為 `expectedLockVersion`。僅傳 oid 的舊客戶端須同步更新。
 
+Data Action 發布 `POST /api/FM_PROG006D0002/publish` 須傳入同一次載入或儲存回應中的主檔 `oid` 與 `lockVersion`，例如 `{"oid":"主檔OID","lockVersion":5}`。畫面修改須先儲存。版本缺漏或不符時拒絕發布，請重新載入核對草稿，避免自動重試發布他人修改的內容。
+
 表單設計器 `FM_PROG005D0001` 的 `/version/save-draft` 與 `/version/publish` 均須傳入 `expectedContentSha256`。儲存時使用載入的草稿 `contentSha256`，發布時使用剛儲存成功的同一版本回傳值。版本不符須重新載入並核對內容。
 
 ## 1. Tenant／Employee
@@ -129,7 +131,7 @@ POST   /api/fm/requests/mine/cancel
 - 起單目錄、載入及送出請求的頂層欄位改為 `ownerAccount`，仍接受舊名 `applicantAccount`。請只傳其中一個。實際發起人由後端依登入身分判定。表單內容的 `applicantAccount`、Groovy、流程變數、既有稽核資料與外部 API 契約不變。
 - `start/catalog` 以 `X-FlowMint-Tenant` header 與 body 的 `ownerAccount`，回傳同時通過 Tenant membership、在職、代起單、起單政策、已發布版本及表單綁定檢查的流程。
 - `start/catalog`、`start/load` 與 `submit` 必須以 `X-FlowMint-Tenant` header 指定 Tenant，body 不接受 `tenantId`。
-- `submit` 必須提供 `Idempotency-Key` header；相同 key 與相同內容重送時回傳原流程結果，相同 key 夾帶不同內容時拒絕。
+- `submit` 必須提供 `Idempotency-Key` header。重試時依首次起單的 `SUBMIT` 快照比對表單內容，補件或簽核修改不改變比對基準。相同 key 與原請求重送時回傳原流程識別碼與目前狀態，沿用 key 改送不同內容時拒絕。若無法取得唯一的起單快照，拒絕重試，不新增流程。
 - 內部 `submit` 的實際發單人由 Security Context 取得。登入者 `abc` 代 `xxx` 發單時，請求只指定申請人，後端會檢查代起單授權。以下只列身分相關欄位，省略其他必填參數。
 
   ```json
@@ -145,7 +147,8 @@ POST   /api/fm/requests/mine/cancel
 - 未提供流程實例刪除 API。
 - `tasks/inbox` 只回傳登入者為 assignee 或 candidate 的有效待辦；Tenant 與登入帳號不可由 body 覆寫。
 - `tasks/load` 回傳唯讀 Form.io 表單、送單資料、節點政策、合法退回目標及歷次稽核動作，並重新檢查 Task 權限。
-- `tasks/action` 目前接受 `APPROVE`、`RETURN`、`REJECT`、`RESUBMIT`。送出 `formData` 時須一併傳入待辦詳情的 `formRevisionNo`，補件重送須提供兩者。退回目標必須是同一流程已完成的前置 User Task；駁回會終止 Flowable instance；所有動作都建立不可變表單快照與 `fm_task_action`。
+- `tasks/action` 目前接受 `APPROVE`、`RETURN`、`REJECT`、`RESUBMIT`。送出 `formData` 時須一併傳入待辦詳情的 `formRevisionNo`，補件重送須提供兩者。駁回及退回必須傳入 `formRevisionNo`，且不得附帶 `formData`。必填版次缺少或與目前版次不符時，請重新載入待辦並確認內容後再操作。
+- 待辦核准或補件涉及新增附件時另傳 `uploadSessionId`，`formData` 內原位置須列出保留與新增的附件 ID。只移除舊檔時可省略批次。退回目標必須是同一流程已完成的前置 User Task；駁回會終止 Flowable instance；成功的動作會建立不可變表單快照與 `fm_task_action`。
 - `tasks/transfer-options` 只對目前可處理且節點允許轉派的 Task 回傳同 Tenant 有效員工；`tasks/transfer` 會再次檢查 Task 權限、`ALLOW_TRANSFER`、目標員工與 Tenant membership，移除原候選人並設定新 assignee，同時建立 `TRANSFER` Action 與新的 Assignment Snapshot。
 - `tasks/delegate` 只能使用既有且有效的期間代理授權，支援 `ALL`、指定 `PROCESS`，以及符合目前流程版本與 Task 節點啟用 Assignment Rule 的 `APPROVAL_GROUP` scope；透過 Flowable `delegateTask` 保留原 owner。`tasks/resolve` 只允許目前代理人回覆待處理的代理工作，透過 `resolveTask` 將 Task 還給 owner。代理中的 Task 不可直接核准、退回、駁回或重送。
 - `tasks/add-sign` 首版提供循序前加簽：僅在 Task Policy `ALLOW_ADD_SIGN=Y` 時，由目前處理人選擇同 Tenant 有效員工；Flowable Task 保留原 owner 並交給加簽人。加簽人只能呼叫 `tasks/complete-add-sign` 留下意見並把 Task 還給原處理人，不能直接核決流程。兩步均保存 Assignment Snapshot、表單快照與獨立 Action。

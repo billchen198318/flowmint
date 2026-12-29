@@ -284,6 +284,18 @@
       'ADMIN_REASSIGN', 'INCIDENT_RETRY')
   </sql>
 
+  <select id="signedFieldPolicies" resultType="string">
+    SELECT DISTINCT COALESCE(r.FIELD_POLICY, '') AS FIELD_POLICY
+    FROM fm_process_instance pi
+    JOIN fm_task_action ta ON <include refid="userHistoryTaskActionCondition"/>
+    LEFT JOIN fm_task_form_rule r ON r.TENANT_ID = pi.TENANT_ID
+      AND r.PROCESS_DEF_ID = pi.PROCESS_DEF_ID
+      AND r.PROCESS_VERSION_NO = pi.PROCESS_VERSION_NO
+      AND r.TASK_DEF_KEY = ta.TASK_DEF_KEY
+    WHERE pi.TENANT_ID = #{tenantId}
+      AND pi.PROCESS_INSTANCE_ID = #{processInstanceId}
+  </select>
+
   <sql id="userHistoryConditions">
     pi.TENANT_ID = #{tenantId,jdbcType=VARCHAR}
     AND (

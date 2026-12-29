@@ -38,16 +38,36 @@ public class FmTaskFieldPolicyValidator {
         keys.addAll(submittedData.keySet());
         for (String key : keys) {
             String access = normalized(fields.path(key).asString(defaultPolicy));
-            if ("EDIT".equals(access)
-                    || equivalent(currentData.get(key), submittedData.get(key))) {
+            if (equivalent(currentData.get(key), submittedData.get(key))) {
+                continue;
+            }
+            if ("EDIT".equals(access)) {
+                validateRestrictedChildren(key, currentData.get(key), submittedData.get(key), fields);
                 continue;
             }
             if (validateNestedGridChanges(
                     key, currentData.get(key), submittedData.get(key), fields)) {
                 continue;
             }
-            if (!"EDIT".equals(access)) {
-                throw new ServiceException("欄位「" + key + "」不允許在目前關卡修改");
+            throw new ServiceException("欄位「" + key + "」不允許在目前關卡修改");
+        }
+    }
+
+    private void validateRestrictedChildren(String key, Object current, Object submitted, JsonNode fields) {
+        String prefix = key + "[].";
+        for (var field : fields.properties()) {
+            if (!field.getKey().startsWith(prefix) || "EDIT".equals(normalized(field.getValue().asString()))) {
+                continue;
+            }
+            String child = field.getKey().substring(prefix.length());
+            List<?> before = current instanceof List<?> rows ? rows : List.of();
+            List<?> after = submitted instanceof List<?> rows ? rows : List.of();
+            for (int i = 0; i < Math.max(before.size(), after.size()); i++) {
+                Object oldValue = i < before.size() && before.get(i) instanceof Map<?, ?> row ? row.get(child) : null;
+                Object newValue = i < after.size() && after.get(i) instanceof Map<?, ?> row ? row.get(child) : null;
+                if (!equivalent(oldValue, newValue)) {
+                    throw new ServiceException("欄位「" + field.getKey() + "」不允許在目前關卡修改");
+                }
             }
         }
     }

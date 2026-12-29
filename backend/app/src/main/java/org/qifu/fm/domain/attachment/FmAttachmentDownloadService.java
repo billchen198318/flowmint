@@ -1,5 +1,6 @@
 package org.qifu.fm.domain.attachment;
 
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -13,11 +14,14 @@ import org.qifu.fm.domain.tenant.FmTenantAccessGuard;
 import org.qifu.fm.dto.view.FmAttachmentView;
 import org.qifu.fm.entity.FmTaskParallelAddSign;
 import org.qifu.fm.entity.FmTaskParallelAddSignMember;
+import org.qifu.fm.service.IFmProcessInstanceService;
 import org.qifu.fm.service.IFmTaskParallelAddSignMemberService;
 import org.qifu.fm.service.IFmTaskParallelAddSignService;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.transaction.annotation.Transactional;
 
 import tools.jackson.databind.JsonNode;
@@ -42,6 +46,7 @@ public class FmAttachmentDownloadService {
                AND a.STATUS = 'ACTIVE'
             """;
 
+    private final IFmProcessInstanceService processes;
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final FmTenantAccessGuard tenantAccessGuard;
     private final FmAttachmentStorageService storageService;
@@ -57,7 +62,9 @@ public class FmAttachmentDownloadService {
             TaskService taskService,
             ObjectMapper objectMapper,
             IFmTaskParallelAddSignService parallelBatchService,
-            IFmTaskParallelAddSignMemberService parallelMemberService) {
+            IFmTaskParallelAddSignMemberService parallelMemberService,
+            IFmProcessInstanceService processes) {
+        this.processes = processes;
         this.jdbcTemplate = jdbcTemplate;
         this.tenantAccessGuard = tenantAccessGuard;
         this.storageService = storageService;
@@ -81,11 +88,24 @@ public class FmAttachmentDownloadService {
                  WHERE pi.TENANT_ID = :tenantId
                    AND pi.PROCESS_INSTANCE_ID = :processInstanceId
                 """, parameters);
-        authorizeProcess(processes, account);
+        if (processes.isEmpty()) throw new ServiceException("找不到申請單或沒有附件檢視權限");
+        boolean restricted = !hasFullAccess(processes.get(0), account);
+        List<String> policies = restricted
+                ? signedPolicies(tenantId, processInstanceId, account) : List.of();
+        if (restricted && policies.isEmpty()) throw new ServiceException("沒有申請單附件檢視權限");
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
                 ATTACHMENT_SELECT + " AND pi.PROCESS_INSTANCE_ID = :processInstanceId"
                         + " ORDER BY a.FIELD_KEY, a.CDATE, a.OID",
                 parameters);
+        if (restricted) {
+            List<FmAttachmentView> visible = new ArrayList<>();
+            for (var row : rows) {
+                if (historyVisible(policies, String.valueOf(row.get("FIELD_KEY")))) {
+                    visible.add(view(row));
+                }
+            }
+            return visible;
+        }
         return rows.stream().map(row -> view(row,
                 mayDeleteForCurrentTask(tenantId, processInstanceId, account,
                         String.valueOf(row.get("FIELD_KEY"))))).toList();
@@ -173,14 +193,24 @@ public class FmAttachmentDownloadService {
                 """, parameters) == 1;
     }
 
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    private static final class DownloadDenied extends ServiceException {
+        private static final long serialVersionUID = 1L;
+
+        DownloadDenied() {
+            super("找不到附件或沒有檢視權限");
+        }
+    }
+
     private void authorize(List<Map<String, Object>> rows, String account)
             throws ServiceException {
-        if (rows.isEmpty()) throw new ServiceException("找不到附件或沒有檢視權限");
-        if (UserUtils.isAdmin() || UserUtils.hasRole("FLOWMINT_OPERATIONS")) return;
+        if (rows.isEmpty()) throw new DownloadDenied();
         Map<String, Object> row = rows.get(0);
-        if (account.equals(row.get("OWNER_ACCOUNT"))
-                || account.equals(row.get("INITIATOR_ACCOUNT"))) return;
-        String processInstanceId = String.valueOf(row.get("PROCESS_INSTANCE_ID"));
+        if (hasFullAccess(row, account)) return;
+        String processInstanceId = (String) row.get("PROCESS_INSTANCE_ID");
+        if (StringUtils.isBlank(processInstanceId)) throw new DownloadDenied();
+        if (historyVisible(signedPolicies((String) row.get("TENANT_ID"), processInstanceId, account),
+                String.valueOf(row.get("FIELD_KEY")))) return;
         Task task = taskService.createTaskQuery()
                 .processInstanceId(processInstanceId)
                 .taskCandidateOrAssigned(account)
@@ -190,7 +220,7 @@ public class FmAttachmentDownloadService {
             ParallelTaskContext parallel = parallelTaskForProcess(
                     String.valueOf(row.get("TENANT_ID")), processInstanceId, account);
             if (parallel == null) {
-                throw new ServiceException("找不到附件或沒有檢視權限");
+                throw new DownloadDenied();
             }
             taskDefinitionKey = parallel.taskDefinitionKey();
         } else {
@@ -200,19 +230,26 @@ public class FmAttachmentDownloadService {
                 String.valueOf(row.get("TENANT_ID")), processInstanceId,
                 taskDefinitionKey);
         if (!fieldVisible(policy, String.valueOf(row.get("FIELD_KEY")))) {
-            throw new ServiceException("此待辦欄位不允許檢視附件");
+            throw new DownloadDenied();
         }
     }
 
-    private void authorizeProcess(List<Map<String, Object>> rows, String account)
-            throws ServiceException {
-        if (rows.isEmpty()) throw new ServiceException("找不到申請單或沒有附件檢視權限");
-        if (UserUtils.isAdmin() || UserUtils.hasRole("FLOWMINT_OPERATIONS")) return;
-        Map<String, Object> row = rows.get(0);
-        if (!account.equals(row.get("OWNER_ACCOUNT"))
-                && !account.equals(row.get("INITIATOR_ACCOUNT"))) {
-            throw new ServiceException("沒有申請單附件檢視權限");
+    private boolean hasFullAccess(Map<String, Object> row, String account) {
+        return UserUtils.isAdmin() || UserUtils.hasRole("FLOWMINT_OPERATIONS")
+                || account.equals(row.get("OWNER_ACCOUNT"))
+                || account.equals(row.get("INITIATOR_ACCOUNT"));
+    }
+
+    private List<String> signedPolicies(String tenantId, String processId, String account) {
+        return processes.signedFieldPolicies(Map.of("tenantId", tenantId,
+                "processInstanceId", processId, "account", account));
+    }
+
+    boolean historyVisible(List<String> policies, String fieldKey) throws ServiceException {
+        for (String policy : policies) {
+            if (StringUtils.isNotBlank(policy) && fieldVisible(policy, fieldKey)) return true;
         }
+        return false;
     }
 
     private String currentAccount(String tenantId) throws ServiceException {
@@ -278,11 +315,23 @@ public class FmAttachmentDownloadService {
         try {
             JsonNode policy = objectMapper.readTree(fieldPolicy);
             String defaultPolicy = policy.path("default").asString("READ");
-            String value = policy.path("fields").path(fieldKey).asString(defaultPolicy);
-            return !"HIDDEN".equalsIgnoreCase(value) && !"NONE".equalsIgnoreCase(value);
+            JsonNode fields = policy.path("fields");
+            if (!policy.isObject() || !fields.isObject()) return false;
+            String value = fields.path(fieldKey).asString(defaultPolicy);
+            // Formal attachments store only the leaf key. Never ignore a hidden grid path.
+            for (var entry : fields.properties()) {
+                if (entry.getKey().endsWith("." + fieldKey)
+                        && !readable(entry.getValue().asString(""))) return false;
+            }
+            return readable(value);
         } catch (RuntimeException exception) {
             throw new ServiceException("待辦欄位權限設定格式錯誤");
         }
+    }
+
+    private boolean readable(String value) {
+        return "READ".equalsIgnoreCase(value.trim()) || "EDIT".equalsIgnoreCase(value.trim())
+                || "WRITE".equalsIgnoreCase(value.trim());
     }
 
     boolean fieldWritable(String fieldPolicy, String fieldKey) throws ServiceException {

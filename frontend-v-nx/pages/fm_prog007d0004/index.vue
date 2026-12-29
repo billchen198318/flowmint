@@ -219,7 +219,7 @@ onMounted(async () => {
               <td>{{ item.lastOutcome || item.lastActionType || '-' }}<small class="d-block text-muted">{{ formatDate(item.lastActionDate) }}</small></td>
               <td><span class="badge" :class="statusClass[item.instanceStatus] || 'text-bg-secondary'">{{ statusLabel[item.instanceStatus] || item.instanceStatus }}</span><small class="d-block mt-1 text-muted">{{ item.currentTaskNames?.join('、') || '-' }}</small></td>
               <td>{{ formatDate(item.startDate) }}</td>
-              <td><NuxtLink class="btn btn-sm btn-outline-primary" :to="{ path: `/requests/${item.processInstanceId}`, query: { tenant: tenantId } }">查看</NuxtLink></td>
+              <td><NuxtLink class="btn btn-sm btn-outline-primary" :to="{ path: `/requests/${item.processInstanceId}`, query: { tenant: tenantId, source: 'history' } }">查看</NuxtLink></td>
             </tr>
           </tbody>
         </table>
@@ -233,7 +233,7 @@ onMounted(async () => {
           <div class="d-flex justify-content-between gap-2 mb-2"><strong>{{ item.documentNumber || item.businessKey }}</strong><span class="badge" :class="statusClass[item.instanceStatus] || 'text-bg-secondary'">{{ statusLabel[item.instanceStatus] }}</span></div>
           <div>{{ item.processName }}</div><div class="small text-muted mb-3">申請人 {{ item.ownerAccount }}・{{ formatDate(item.startDate) }}</div>
           <div class="mb-3"><span v-for="value in item.relations" :key="value" class="badge text-bg-light border me-1">{{ relationLabel[value] }}</span></div>
-          <NuxtLink class="btn btn-outline-primary w-100" :to="{ path: `/requests/${item.processInstanceId}`, query: { tenant: tenantId } }">查看流程紀錄</NuxtLink>
+          <NuxtLink class="btn btn-outline-primary w-100" :to="{ path: `/requests/${item.processInstanceId}`, query: { tenant: tenantId, source: 'history' } }">查看流程紀錄</NuxtLink>
         </div>
       </article>
     </section>
