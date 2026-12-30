@@ -22,6 +22,15 @@ const compiled = await build({
 const contract = await import(
   `data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString("base64")}`
 );
+test("missing form guidance identifies the task and the exact bound version", () => {
+  const forms = [{ formId: "PR", formVersionNo: 2 }];
+  const rules = [{ taskDefKey: "review", formId: "PR", formVersionNo: 2 }];
+  assert.equal(contract.missingFormMessage(rules, forms), "");
+  rules.push({ taskDefKey: "finance", formId: "PR", formVersionNo: 1 });
+  assert.match(contract.missingFormMessage(rules, forms), /finance.*PR.*V1.*重新綁定/);
+  assert.match(contract.missingFormMessage(rules, []), /review.*V2/);
+});
+
 const descriptor = JSON.parse(
   await readFile(
     new URL(

@@ -41,6 +41,7 @@ import org.qifu.fm.service.IFmProcessDefService;
 import org.qifu.fm.service.IFmProcessInstanceService;
 import org.qifu.fm.service.IFmTaskActionService;
 import org.qifu.fm.service.IFmTaskPolicyService;
+import org.qifu.fm.service.IFmEmployeeService;
 import org.qifu.fm.service.IFmTenantAccountService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -62,6 +63,7 @@ public class FmProcessMonitorLogicServiceImpl implements IFmProcessMonitorLogicS
 	private final IFmTaskActionService taskActionService;
 	private final IFmFormSnapshotService formSnapshotService;
 	private final IFmTaskPolicyService taskPolicyService;
+	private final IFmEmployeeService employeeService;
 	private final IFmTenantAccountService tenantAccountService;
 	private final ObjectMapper objectMapper;
 	private final IFmParallelAddSignRuntimeLogicService parallelAddSignRuntimeLogicService;
@@ -74,6 +76,7 @@ public class FmProcessMonitorLogicServiceImpl implements IFmProcessMonitorLogicS
 			IFmTaskActionService taskActionService,
 			IFmFormSnapshotService formSnapshotService,
 			IFmTaskPolicyService taskPolicyService,
+			IFmEmployeeService employeeService,
 			IFmTenantAccountService tenantAccountService,
 			IFmParallelAddSignRuntimeLogicService parallelAddSignRuntimeLogicService,
 			ObjectMapper objectMapper) {
@@ -84,6 +87,7 @@ public class FmProcessMonitorLogicServiceImpl implements IFmProcessMonitorLogicS
 		this.taskActionService = taskActionService;
 		this.formSnapshotService = formSnapshotService;
 		this.taskPolicyService = taskPolicyService;
+		this.employeeService = employeeService;
 		this.tenantAccountService = tenantAccountService;
 		this.parallelAddSignRuntimeLogicService = parallelAddSignRuntimeLogicService;
 		this.objectMapper = objectMapper;
@@ -209,6 +213,24 @@ public class FmProcessMonitorLogicServiceImpl implements IFmProcessMonitorLogicS
 						tenantId, processInstanceId).getValue()));
 	}
 
+	private String assigneeWarning(String tenantId, String account, Date now) {
+		Map<String, Object> params = new HashMap<>();
+		params.put("tenantId", tenantId);
+		params.put("account", account);
+		params.put("status", "ACTIVE");
+		if (employeeService.selectListByParams(params).getValue().stream().noneMatch(employee ->
+				(employee.getEffectiveFrom() == null || !employee.getEffectiveFrom().after(now))
+				&& (employee.getEffectiveTo() == null || employee.getEffectiveTo().after(now)))) {
+			return "員工已停用、任職期間失效或查無資料";
+		}
+		if (tenantAccountService.selectListByParams(params).getValue().stream().noneMatch(member ->
+				(member.getEffectiveFrom() == null || !member.getEffectiveFrom().after(now))
+				&& (member.getEffectiveTo() == null || member.getEffectiveTo().after(now)))) {
+			return "租戶帳號已停用或資格失效";
+		}
+		return "";
+	}
+
 	private List<FmActiveTaskOperationsView> activeTasks(
 			String tenantId, FmProcessInstance process, boolean canReassign) {
 		if (!"RUNNING".equals(process.getInstanceStatus())) {
@@ -218,15 +240,19 @@ public class FmProcessMonitorLogicServiceImpl implements IFmProcessMonitorLogicS
 				tenantId, process.getProcessDefId(), process.getProcessVersionNo()).stream()
 				.collect(java.util.stream.Collectors.toMap(
 						FmTaskPolicy::getTaskDefKey, value -> value, (left, right) -> left));
+		Date now = new Date();
+		Map<String, String> warnings = new HashMap<>();
 		return taskService.createTaskQuery()
 				.processInstanceId(process.getProcessInstanceId()).list().stream()
 				.map(task -> activeTaskView(task,
-						policies.get(task.getTaskDefinitionKey()), canReassign))
+						policies.get(task.getTaskDefinitionKey()), canReassign,
+						StringUtils.isBlank(task.getAssignee()) ? null : warnings.computeIfAbsent(
+								task.getAssignee(), account -> assigneeWarning(tenantId, account, now))))
 				.toList();
 	}
 
 	private FmActiveTaskOperationsView activeTaskView(
-			Task task, FmTaskPolicy policy, boolean canReassign) {
+			Task task, FmTaskPolicy policy, boolean canReassign, String warning) {
 		String blocked = null;
 		if (!canReassign) {
 			blocked = "無管理員改派權限";
@@ -251,7 +277,7 @@ public class FmProcessMonitorLogicServiceImpl implements IFmProcessMonitorLogicS
 		return new FmActiveTaskOperationsView(task.getId(), task.getTaskDefinitionKey(),
 				task.getName(), task.getAssignee(), task.getOwner(),
 				policy == null ? null : policy.getAssignmentMode(), task.getDueDate(),
-				task.getParentTaskId() != null, blocked == null, blocked);
+				task.getParentTaskId() != null, blocked == null, blocked, warning);
 	}
 
 	private FmTaskActionView actionView(FmTaskAction action) {

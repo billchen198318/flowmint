@@ -3,11 +3,16 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { toast } from "vue3-toastify";
 import "vue3-toastify/dist/index.css";
 import "@formio/js/dist/formio.full.min.css";
+import { isRedirectingToLogin } from "@/components/BaseHelper";
 import { useBaseStore } from "@/store/baseStore";
 import RuntimeAttachmentFields from "@/components/flowmint/start/RuntimeAttachmentFields.vue";
 import StartActionBar from "@/components/flowmint/start/StartActionBar.vue";
 
-definePageMeta({ layout: "default", middleware: ["auth"] });
+definePageMeta({
+  layout: "default",
+  middleware: ["auth"],
+  key: route => JSON.stringify([route.path, route.query.tenant, route.query.applicant]),
+});
 
 const route = useRoute();
 const router = useRouter();
@@ -29,6 +34,7 @@ const {
   uploadSessionId,
   uploadBatchExpiresDate,
   uploadingField,
+  pendingDeletes,
   resetAttachments,
   prepareAttachmentFields,
   refreshAttachmentFields,
@@ -72,6 +78,8 @@ const { submitting, submit } = useRuntimeSubmit({
   ownerAccount,
   selectedForm,
   idempotencyKey,
+  pendingDeletes,
+  refreshAttachmentFields,
   uploadSessionId,
   uploadBatchExpiresDate,
   createUploadBatch,
@@ -81,6 +89,7 @@ const { submitting, submit } = useRuntimeSubmit({
   formDirty,
   getFormInstance: runtimeFormApi.getFormInstance,
   getScriptRunner: runtimeFormApi.getScriptRunner,
+  canSubmitDataActions: () => runtimeFormApi.canSubmitDataActions(),
 });
 
 const ok = (response: any) =>
@@ -92,7 +101,7 @@ const showError = (response: any, fallback: string) => {
   toast.warning(response?.message || fallback);
 };
 const beforeUnload = (event: BeforeUnloadEvent) => {
-  if (!hasUnsavedChanges.value) return;
+  if (isRedirectingToLogin() || !hasUnsavedChanges.value) return;
   event.preventDefault();
   event.returnValue = "";
 };
@@ -144,9 +153,15 @@ onBeforeUnmount(() => {
   window.removeEventListener("beforeunload", beforeUnload);
   void destroyForm();
 });
-onBeforeRouteLeave(() => {
+const confirmDiscard = () => {
   if (!hasUnsavedChanges.value || typeof window === "undefined") return true;
   return window.confirm("申請內容尚未送出，確定要離開這個頁面嗎？");
+};
+onBeforeRouteLeave(confirmDiscard);
+onBeforeRouteUpdate((to, from) => {
+  if (to.path !== from.path || to.query.tenant !== from.query.tenant
+    || to.query.applicant !== from.query.applicant) return confirmDiscard();
+  return true;
 });
 </script>
 
@@ -189,14 +204,14 @@ onBeforeRouteLeave(() => {
           :files="attachmentFiles"
           :upload-session-id="uploadSessionId"
           :uploading-field="uploadingField"
-          :disabled="!!result"
+          :disabled="!!result || submitting"
           :accepted-file-types="acceptedFileTypes"
           @upload="uploadAttachment"
           @delete="deleteAttachment"
         />
         <div v-if="result" class="alert alert-success mt-4 mb-0"><strong>申請已送出</strong><div class="mt-2">{{ result.documentNumber || result.processInstanceId }}</div><NuxtLink :to="{ path: `/requests/${result.processInstanceId}`, query: { tenant: tenantId } }" class="btn btn-sm btn-success mt-3">查看申請內容</NuxtLink></div>
       </div>
-      <StartActionBar v-if="!result && formReady" :cancel-to="{ path: '/requests/start', query: { tenant: tenantId } }" :submitting="submitting" :uploading="Boolean(uploadingField)" @submit="submit" />
+      <StartActionBar v-if="!result && formReady" :cancel-to="{ path: '/requests/start', query: { tenant: tenantId } }" :submitting="submitting" :uploading="Boolean(uploadingField || pendingDeletes)" @submit="submit" />
     </div>
     <div v-else class="error-state">
       <i class="bi bi-exclamation-triangle"></i>

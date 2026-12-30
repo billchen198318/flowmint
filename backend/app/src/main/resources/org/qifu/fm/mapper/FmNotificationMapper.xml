@@ -118,6 +118,12 @@
             WHERE TENANT_ID = #{tenantId,jdbcType=VARCHAR}
               AND NOTIFICATION_ID = #{notificationId,jdbcType=VARCHAR})
   </insert>
+  <select id="lockEventOid" parameterType="org.qifu.fm.entity.FmNotification" resultType="java.lang.String">
+    SELECT OID FROM <include refid="org.qifu.core.mapper.DB1Config.schema"/>fm_notification
+     WHERE TENANT_ID = #{tenantId,jdbcType=VARCHAR}
+       AND NOTIFICATION_ID = #{notificationId,jdbcType=VARCHAR}
+     FOR UPDATE
+  </select>
   <select id="findPendingEmail" parameterType="java.util.HashMap" resultMap="BaseResultMap">
     SELECT <include refid="BaseColumnList" />
       FROM <include refid="org.qifu.core.mapper.DB1Config.schema"/>fm_notification
@@ -137,7 +143,7 @@
   </select>
   <update id="markDelivered" parameterType="java.util.HashMap">
     UPDATE <include refid="org.qifu.core.mapper.DB1Config.schema"/>fm_notification
-       SET DELIVERY_STATUS = 'SENT', SENT_DATE = #{sentDate,jdbcType=TIMESTAMP},
+       SET DELIVERY_STATUS = 'SENT', NEXT_RETRY_DATE = NULL, SENT_DATE = #{sentDate,jdbcType=TIMESTAMP},
            UUSERID = 'mail-sync', UDATE = #{sentDate,jdbcType=TIMESTAMP}
      WHERE TENANT_ID = #{tenantId,jdbcType=VARCHAR}
        AND NOTIFICATION_ID = #{notificationId,jdbcType=VARCHAR}
@@ -146,13 +152,14 @@
   </update>
   <update id="markDeliveryAttemptFailed" parameterType="java.util.HashMap">
     UPDATE <include refid="org.qifu.core.mapper.DB1Config.schema"/>fm_notification
-       SET RETRY_COUNT = COALESCE(RETRY_COUNT, 0) + 1,
-           DELIVERY_STATUS = CASE
+       SET DELIVERY_STATUS = CASE
                WHEN COALESCE(RETRY_COUNT, 0) + 1 &gt;= #{maxAttempts,jdbcType=INTEGER}
                THEN 'FAILED' ELSE 'PENDING' END,
            NEXT_RETRY_DATE = CASE
                WHEN COALESCE(RETRY_COUNT, 0) + 1 &gt;= #{maxAttempts,jdbcType=INTEGER}
                THEN NULL ELSE #{nextRetryDate,jdbcType=TIMESTAMP} END,
+           <!-- MariaDB evaluates assignments left to right. Read the old count in both CASE expressions. -->
+           RETRY_COUNT = COALESCE(RETRY_COUNT, 0) + 1,
            LAST_ERROR = #{errorMessage,jdbcType=VARCHAR},
            UUSERID = 'mail-sender', UDATE = #{failedDate,jdbcType=TIMESTAMP}
      WHERE TENANT_ID = #{tenantId,jdbcType=VARCHAR}

@@ -37,11 +37,16 @@ class FmMultiInstanceIncidentEngineTest {
 
     @Test
     void failedPreflightCanRetryIntoAllAssignments() throws Exception {
-        runRecovery("ALL", 2);
-        runRecovery("SEQUENTIAL", 1);
+        runRecovery("ALL", 2, false);
+        runRecovery("SEQUENTIAL", 1, false);
     }
 
-    private void runRecovery(String mode, int initialTaskCount) throws Exception {
+    @Test
+    void resubmissionRebuildsApprovalSeatsAcrossThreshold() throws Exception {
+        runRecovery("ALL", 2, true);
+    }
+
+    private void runRecovery(String mode, int initialTaskCount, boolean correction) throws Exception {
         IFmTaskPolicyService policies = mock(IFmTaskPolicyService.class);
         IFmTaskAssignmentRuleService rules = mock(IFmTaskAssignmentRuleService.class);
         IFmAssignmentResolverService resolver = mock(IFmAssignmentResolverService.class);
@@ -88,13 +93,19 @@ class FmMultiInstanceIncidentEngineTest {
                   </process>
                 </definitions>
                 """);
+        if (correction) {
+            version.setBpmnXml(version.getBpmnXml().replace("<endEvent", """
+                    <userTask id="correction" name="Revise"/>
+                    <sequenceFlow id="again" sourceRef="correction" targetRef="approval"/>
+                    <endEvent"""));
+        }
         Method method = FmProcessDefLogicServiceImpl.class
                 .getDeclaredMethod("runtimeBpmnXml", FmProcessVersion.class);
         method.setAccessible(true);
         String runtimeXml = (String) method.invoke(publisher, version);
         ProcessEngineConfigurationImpl configuration = (ProcessEngineConfigurationImpl) ProcessEngineConfiguration
                 .createStandaloneInMemProcessEngineConfiguration()
-                .setJdbcUrl("jdbc:h2:mem:flowmint-mi-incident-" + mode
+                .setJdbcUrl("jdbc:h2:mem:flowmint-mi-incident-" + mode + correction
                         + ";DB_CLOSE_DELAY=-1")
                 .setDatabaseSchemaUpdate("true")
                 .setAsyncExecutorActivate(false);
@@ -113,6 +124,10 @@ class FmMultiInstanceIncidentEngineTest {
                             "flowmintProcessVersionNo", 1,
                             "flowmintInitiatorAccount", "applicant",
                             "flowmintFormDataId", "FD1");
+            if (correction) {
+                checkCorrection(engine, variables, policy, policies, rules, resolver, actions);
+                return;
+            }
             var instance = engine.getRuntimeService().startProcessInstanceByKey(
                     "miIncidentTest", variables);
             var incidentTasks = engine.getTaskService().createTaskQuery()
@@ -257,6 +272,81 @@ class FmMultiInstanceIncidentEngineTest {
             }
         } finally {
             engine.close();
+        }
+    }
+
+    private void checkCorrection(org.flowable.engine.ProcessEngine engine, Map<String, Object> variables,
+            FmTaskPolicy policy, IFmTaskPolicyService policies, IFmTaskAssignmentRuleService rules,
+            IFmAssignmentResolverService resolver, IFmTaskActionService actions) throws Exception {
+        policy.setDuplicatePolicy("SKIP_ALREADY_APPROVED");
+        var revise = new FmTaskPolicy();
+        revise.setTaskDefKey("correction");
+        revise.setAssignmentMode("ASSIGNEE");
+        revise.setSelfApprovalPolicy("ALLOW");
+        when(policies.findByVersion("T1", "P1", 1)).thenReturn(List.of(policy, revise));
+        var approval = new FmTaskAssignmentRule();
+        approval.setTaskDefKey("approval");
+        approval.setRuleSeq(1);
+        approval.setStatus("ACTIVE");
+        approval.setResolverType("APPROVAL_AUTHORITY");
+        var applicant = new FmTaskAssignmentRule();
+        applicant.setTaskDefKey("correction");
+        applicant.setRuleSeq(1);
+        applicant.setStatus("ACTIVE");
+        applicant.setResolverType("STATIC");
+        when(rules.findByVersion("T1", "P1", 1)).thenReturn(List.of(approval, applicant));
+        var evaluator = new org.qifu.fm.domain.authority.FmApprovalAuthorityConditionEvaluator(new ObjectMapper());
+        var chain = List.of(new FmResolverCandidateView("B", "bob", "Bob"),
+                new FmResolverCandidateView("C", "carol", "Carol"),
+                new FmResolverCandidateView("D", "david", "David"));
+        when(resolver.resolve(any(), any(), any())).thenAnswer(call -> {
+            if (call.getArgument(0) == applicant) {
+                return new FmResolverPreviewView("correction", 1, "STATIC", "RESOLVED", "",
+                        List.of(new FmResolverCandidateView("A", "applicant", "Applicant")));
+            }
+            boolean high = evaluator.matches("""
+                    {"match":"ALL","conditions":[{"field":"form.amount","operator":"GTE","value":10000}]}
+                    """, call.getArgument(2));
+            return new FmResolverPreviewView("approval", 1, "APPROVAL_AUTHORITY", "RESOLVED", "",
+                    high ? chain : chain.subList(0, 2), true);
+        });
+        var history = new DefaultResult<List<FmTaskAction>>();
+        when(actions.selectListByParams(any(), any(), any())).thenReturn(history);
+        var runtime = engine.getRuntimeService();
+        var tasks = engine.getTaskService();
+        String form = FmTaskAssignmentListener.VARIABLE_FORM_DATA;
+        for (int amount : List.of(9999, 10000)) {
+            history.setValue(List.of());
+            var input = new java.util.HashMap<>(variables);
+            input.put(form, Map.of("amount", amount));
+            String pid = runtime.startProcessInstanceByKey("miIncidentTest", input).getId();
+            var first = tasks.createTaskQuery().processInstanceId(pid).list();
+            assertEquals(amount == 9999 ? 2 : 3, first.size());
+            tasks.complete(tasks.createTaskQuery().processInstanceId(pid).taskAssignee("bob").singleResult().getId());
+            var returning = tasks.createTaskQuery().processInstanceId(pid).taskAssignee("carol").singleResult();
+            org.qifu.fm.domain.workflow.FmCorrectionTransition.move(runtime, engine.getRepositoryService(),
+                    tasks, returning, "correction", task -> false);
+            var correction = tasks.createTaskQuery().processInstanceId(pid).singleResult();
+            assertEquals("applicant", correction.getAssignee());
+            var vote = new FmTaskAction();
+            vote.setActorAccount("bob");
+            vote.setActionType("APPROVE");
+            vote.setOutcome("APPROVED");
+            var resubmit = new FmTaskAction();
+            resubmit.setActionType("RESUBMIT");
+            history.setValue(List.of(vote, resubmit));
+            runtime.setVariable(pid, form, Map.of("amount", amount == 9999 ? 10000 : 9999));
+            tasks.complete(correction.getId());
+            var next = tasks.createTaskQuery().processInstanceId(pid).list();
+            var expected = amount == 9999 ? List.of("bob", "carol", "david") : List.of("bob", "carol");
+            assertEquals(expected, next.stream().map(t -> t.getAssignee()).sorted().toList());
+            for (int i = 0; i < next.size(); i++) {
+                var task = next.get(i);
+                assertEquals(false, first.stream().anyMatch(old -> old.getId().equals(task.getId())));
+                assertEquals(i, runtime.getVariable(task.getExecutionId(), "nrOfCompletedInstances"));
+                tasks.complete(task.getId());
+            }
+            assertEquals(0L, runtime.createProcessInstanceQuery().processInstanceId(pid).count());
         }
     }
 }

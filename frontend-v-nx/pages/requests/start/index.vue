@@ -4,7 +4,11 @@ import "vue3-toastify/dist/index.css";
 import { useBaseStore } from "@/store/baseStore";
 import type { ProcessStartCatalogItem, ProcessStartCategory } from "@/types/processStart";
 
-definePageMeta({ layout: "default", middleware: ["auth"] });
+definePageMeta({
+  layout: "default",
+  middleware: ["auth"],
+  key: route => JSON.stringify([route.path, route.query.tenant, route.query.applicant]),
+});
 
 const route = useRoute();
 const baseStore = useBaseStore();

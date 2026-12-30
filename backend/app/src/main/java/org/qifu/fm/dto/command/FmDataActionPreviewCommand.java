@@ -5,5 +5,6 @@ import java.util.Map;
 public record FmDataActionPreviewCommand(
 		String tenantId,
 		Map<String, Object> request,
-		Boolean commit) {
+		Boolean commit,
+		Integer lockVersion) {
 }

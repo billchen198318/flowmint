@@ -26,6 +26,50 @@ class FmAttachmentStorageServiceTest {
     Path temporaryDirectory;
 
     @Test
+    void interruptedStreamLeavesNoFileAndRetryPreservesEveryByte() throws Exception {
+        var storage = new FmAttachmentStorageService(temporaryDirectory, 1024);
+        byte[] bytes = "purchase quotation".getBytes(StandardCharsets.UTF_8);
+        var broken = new java.io.InputStream() {
+            int position;
+            @Override public int read() throws java.io.IOException {
+                if (position == 5) throw new java.io.IOException("connection reset");
+                return bytes[position++];
+            }
+        };
+        assertThrows(ServiceException.class, () -> storage.storeTemporary("T", "batch", broken, bytes.length));
+        try (var paths = Files.walk(temporaryDirectory)) {
+            assertEquals(0, paths.filter(Files::isRegularFile).count());
+        }
+        var retry = storage.storeTemporary("T", "batch", new ByteArrayInputStream(bytes), bytes.length);
+        storage.verifyTemporary("T", "batch", retry.fileOid(), bytes.length, retry.sha256());
+        var now = new java.util.Date();
+        storage.promote("T", "batch", retry.fileOid(), now);
+        org.junit.jupiter.api.Assertions.assertArrayEquals(bytes, storage.readFormal("T", retry.fileOid(), now));
+    }
+
+    @Test
+    void orphanScanSeparatesInterruptedWritesFromFreshUploads() throws Exception {
+        var storage = new FmAttachmentStorageService(temporaryDirectory, 1024);
+        var stored = storage.storeTemporary("T", "batch", new ByteArrayInputStream(new byte[]{1}), 1);
+        var stale = Files.write(stored.path().resolveSibling(java.util.UUID.randomUUID() + ".bin.part"), new byte[]{2});
+        var fresh = Files.write(stored.path().resolveSibling(java.util.UUID.randomUUID() + ".bin.part"), new byte[]{3});
+        Files.setLastModifiedTime(stale, FileTime.from(Instant.now().minus(25, ChronoUnit.HOURS)));
+        var job = new FmAttachmentOrphanCleanupJob(
+                org.mockito.Mockito.mock(org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate.class),
+                storage);
+        job.quarantineOrphans();
+        job.quarantineOrphans();
+        assertTrue(Files.notExists(stale));
+        assertTrue(Files.exists(fresh));
+        assertTrue(Files.exists(stored.path()));
+        try (var files = Files.list(temporaryDirectory.resolve("flowmint/T/orphaned"))) {
+            var moved = files.toList();
+            assertEquals(1, moved.size());
+            org.junit.jupiter.api.Assertions.assertArrayEquals(new byte[]{2}, Files.readAllBytes(moved.getFirst()));
+        }
+    }
+
+    @Test
     void storesContentWithUuidNameAndSha256() throws Exception {
         byte[] content = "purchase quotation".getBytes(StandardCharsets.UTF_8);
         FmAttachmentStorageService service =

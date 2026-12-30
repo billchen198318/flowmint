@@ -192,8 +192,14 @@ class FmManagerSourceResolverTest {
         assertEquals("alternate", resolved.candidates().getFirst().account());
     }
 
-    private FmResolverPreviewView head(Map<String, String> managers, Map<String, String> parents,
-            String selfPolicy, String mode, String... fallbackAccounts) throws Exception {
+    static FmAssignmentResolverService managerResolver(Map<String, String> managers,
+            Map<String, String> parents) throws Exception {
+        return managerResolver(managers, parents, () -> assignment("a", "own", "me"));
+    }
+
+    static FmAssignmentResolverService managerResolver(Map<String, String> managers,
+            Map<String, String> parents, java.util.function.Supplier<FmEmployeeOrgAssignment> primary)
+            throws Exception {
         var employees = mock(IFmEmployeeService.class);
         var assignments = mock(IFmEmployeeOrgAssignmentService.class);
         var heads = mock(IFmOrgUnitHeadService.class);
@@ -211,7 +217,7 @@ class FmManagerSourceResolverTest {
             return result(List.of(employee));
         });
         when(memberships.selectListByParams(anyMap())).thenReturn(result(List.of(new FmTenantAccount())));
-        when(assignments.selectListByParams(anyMap())).thenReturn(result(List.of(assignment("a", "own", "me"))));
+        when(assignments.selectListByParams(anyMap())).thenAnswer(call -> result(List.of(primary.get())));
         when(assignments.selectListByParams(anyMap(), anyString(), anyString())).thenAnswer(call -> {
             Map<?, ?> params = call.getArgument(0);
             return result(List.of(assignment("b", (String) params.get("orgUnitId"),
@@ -232,6 +238,12 @@ class FmManagerSourceResolverTest {
             unit.setParentOrgUnitId(parents.get(params.get("orgUnitId")));
             return result(List.of(unit));
         });
+        return resolver;
+    }
+
+    private FmResolverPreviewView head(Map<String, String> managers, Map<String, String> parents,
+            String selfPolicy, String mode, String... fallbackAccounts) throws Exception {
+        var resolver = managerResolver(managers, parents);
         var rule = new FmTaskAssignmentRule();
         rule.setTenantId("tenant");
         rule.setResolverType("INITIATOR_ORG_HEAD");
@@ -248,7 +260,7 @@ class FmManagerSourceResolverTest {
         return resolver.resolve(rule, "me", Map.of(), policy);
     }
 
-    private static FmEmployeeOrgAssignment assignment(String id, String unit, String employeeId) {
+    static FmEmployeeOrgAssignment assignment(String id, String unit, String employeeId) {
         FmEmployeeOrgAssignment value = new FmEmployeeOrgAssignment();
         value.setEmployeeOrgAssignmentId(id);
         value.setOrgUnitId(unit);

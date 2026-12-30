@@ -55,6 +55,7 @@ import org.qifu.fm.service.IFmTaskActionService;
 import org.qifu.fm.service.IFmTenantAccountService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import tools.jackson.core.type.TypeReference;
@@ -270,7 +271,7 @@ public class FmRequestTrackingLogicServiceImpl
     }
 
     @Override
-    @Transactional(readOnly = false, rollbackFor = Exception.class)
+    @Transactional(readOnly = false, rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public DefaultResult<FmTaskActionResultView> withdraw(
             String tenantId, String processInstanceId, String reason)
             throws ServiceException {
@@ -279,7 +280,7 @@ public class FmRequestTrackingLogicServiceImpl
     }
 
     @Override
-    @Transactional(readOnly = false, rollbackFor = Exception.class)
+    @Transactional(readOnly = false, rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public DefaultResult<FmTaskActionResultView> cancel(
             String tenantId, String processInstanceId, String reason)
             throws ServiceException {

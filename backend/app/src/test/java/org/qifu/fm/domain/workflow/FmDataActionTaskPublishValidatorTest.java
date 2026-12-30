@@ -72,6 +72,12 @@ class FmDataActionTaskPublishValidatorTest {
 
         step.setStatus("ACTIVE");
         assertDoesNotThrow(() -> validator.validate("T", model));
+        verify(task, org.mockito.Mockito.never()).setFailedJobRetryTimeCycleValue(any());
+        for (String type : List.of("COMMAND", "TRANSACTION")) {
+            action.setActionType(type);
+            validator.validate("T", model);
+        }
+        verify(task, org.mockito.Mockito.times(2)).setFailedJobRetryTimeCycleValue("R0/PT1M");
     }
 
     @Test

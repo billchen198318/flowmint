@@ -224,7 +224,12 @@ onMounted(async () => { await loadTenants(); await load(); });
             <thead><tr><th>節點</th><th>Task ID</th><th>簽核人</th><th>期限</th><th></th></tr></thead>
             <tbody><tr v-for="task in detail.activeTasks" :key="task.taskId">
               <td>{{ task.taskName }}<div class="small text-muted">{{ task.taskDefinitionKey }} / {{ task.assignmentMode }}</div></td>
-              <td class="small">{{ task.taskId }}</td><td>{{ task.assignee || "候選人" }}</td>
+              <td class="small">{{ task.taskId }}</td><td>
+                {{ task.assignee || "候選人" }}
+                <div v-if="task.assigneeWarning" class="small text-danger">
+                  {{ task.assigneeWarning }}
+                </div>
+              </td>
               <td>{{ formatDate(task.dueDate) }}</td><td class="text-end">
                 <button v-if="task.reassignable" class="btn btn-sm btn-outline-warning" @click="openReassign(task)">管理員改派</button>
                 <span v-else class="small text-muted">{{ task.blockedReason }}</span>

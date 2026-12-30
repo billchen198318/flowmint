@@ -10,6 +10,7 @@ import org.qifu.base.service.BaseService;
 import org.qifu.fm.entity.FmNotification;
 import org.qifu.fm.mapper.FmNotificationMapper;
 import org.qifu.fm.service.IFmNotificationService;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,7 +59,15 @@ public class FmNotificationServiceImpl extends BaseService<FmNotification, Strin
 	@Override
 	@Transactional(rollbackFor = Exception.class)
 	public boolean insertIfAbsent(FmNotification notification) {
-		return mapper.insertIfAbsent(notification) == 1;
+		try {
+			return mapper.insertIfAbsent(notification) == 1;
+		} catch (DuplicateKeyException conflict) {
+			// Concurrent scans can both pass NOT EXISTS. Confirm this event using a current read.
+			if (mapper.lockEventOid(notification) == null) {
+				throw conflict;
+			}
+			return false;
+		}
 	}
 
 	@Override

@@ -4,7 +4,7 @@ import { toast } from "vue3-toastify";
 import { useRoute } from "vue-router";
 import { PageConstants } from "./config";
 
-definePageMeta({ middleware: ["auth"] });
+definePageMeta({ middleware: ["auth"], key: route => JSON.stringify([route.path, route.query.tenant]) });
 
 const route = useRoute();
 const tenants = ref<any[]>([]);
@@ -23,6 +23,7 @@ const totalCount = ref(0);
 const totalPages = ref(1);
 const items = ref<any[]>([]);
 const loading = ref(false);
+let requestId = 0;
 
 const ok = (response: any) =>
   response?.success === import.meta.env.VITE_SUCCESS_FLAG;
@@ -74,14 +75,19 @@ const loadTenants = async () => {
 };
 
 const load = async () => {
-  if (!tenantId.value) return;
+  const current = ++requestId;
+  const tenant = tenantId.value;
+  if (!tenant) {
+    loading.value = false;
+    return;
+  }
   loading.value = true;
   try {
     const response: any = await useApi(
       `${PageConstants.eventNamespace}/findPage`,
       {
         method: "POST",
-        headers: { "X-FlowMint-Tenant": tenantId.value },
+        headers: { "X-FlowMint-Tenant": tenant },
         body: {
           relation: relation.value,
           status: status.value || null,
@@ -96,9 +102,11 @@ const load = async () => {
         },
       },
     );
+    if (current !== requestId || tenant !== tenantId.value) return;
     if (!ok(response)) {
       items.value = [];
       totalCount.value = 0;
+      totalPages.value = 1;
       toast.warning(response?.message || "查詢流程紀錄失敗");
       return;
     }
@@ -106,8 +114,10 @@ const load = async () => {
     totalCount.value = Number(response.value?.totalCount || 0);
     totalPages.value = Math.max(1, Number(response.value?.totalPages || 1));
     page.value = Number(response.value?.page || 1);
+  } catch {
+    if (current === requestId && tenant === tenantId.value) toast.warning("查詢流程紀錄失敗");
   } finally {
-    loading.value = false;
+    if (current === requestId) loading.value = false;
   }
 };
 
@@ -130,11 +140,17 @@ const changePage = (target: number) => {
   page.value = target;
   void load();
 };
-watch(tenantId, () => search());
+watch(tenantId, () => {
+  items.value = [];
+  totalCount.value = 0;
+  totalPages.value = 1;
+  search();
+}, { flush: "sync" });
 watch(pageSize, () => search());
 onMounted(async () => {
+  const initialTenant = tenantId.value;
   await loadTenants();
-  await load();
+  if (initialTenant && initialTenant === tenantId.value) await load();
 });
 </script>
 

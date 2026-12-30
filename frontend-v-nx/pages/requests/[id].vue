@@ -4,7 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import { toast } from "vue3-toastify";
 import "vue3-toastify/dist/index.css";
 import "@formio/js/dist/formio.full.min.css";
-import { hydrateAttachmentFields } from "@/composables/useRuntimeAttachments";
+import { downloadFormalAttachment, hydrateAttachmentFields } from "@/composables/useRuntimeAttachments";
 import { useBaseStore } from "@/store/baseStore";
 import { withFlowmintSystemFields } from "@/composables/useFlowmintSystemFields";
 import { useFormCustomJavascript } from "@/composables/useFormCustomJavascript";
@@ -13,7 +13,11 @@ const ProcessProgressModal = defineAsyncComponent(() =>
   import("@/components/flowmint/request/ProcessProgressModal.vue"),
 );
 
-definePageMeta({ layout: "default", middleware: ["auth"] });
+definePageMeta({
+  layout: "default",
+  middleware: ["auth"],
+  key: route => JSON.stringify([route.path, route.query.tenant]),
+});
 
 const route = useRoute();
 const router = useRouter();
@@ -126,22 +130,7 @@ const load = async () => {
     loading.value = false;
   }
 };
-const downloadAttachment = async (attachment: any) => {
-  try {
-    const content: any = await useApi(
-      `/fm/attachments/${attachment.attachmentId}/download`,
-      { responseType: "blob", headers: { "X-FlowMint-Tenant": tenantId } },
-    );
-    const url = URL.createObjectURL(content);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = attachment.fileName;
-    anchor.click();
-    URL.revokeObjectURL(url);
-  } catch {
-    toast.warning("附件下載失敗");
-  }
-};
+const downloadAttachment = (attachment: any) => downloadFormalAttachment(tenantId, attachment);
 const deleteAttachment = async (attachment: any) => {
   if (!window.confirm(`確定刪除附件「${attachment.fileName}」？`)) return;
   const response: any = await useApi(

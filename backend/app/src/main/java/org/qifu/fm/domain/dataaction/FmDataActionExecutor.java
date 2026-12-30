@@ -2,6 +2,8 @@ package org.qifu.fm.domain.dataaction;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.sql.BatchUpdateException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -306,9 +308,15 @@ public class FmDataActionExecutor {
 		if ("GENERATED_KEY".equals(step.getResultMode())) {
 			List<Object> keys = new ArrayList<>();
 			int affectedRows = 0;
-			for (Map<String, Object> itemParameters : batchParameters) {
-				Map<String, Object> result = executeMutation(
-						jdbcTemplate, step, itemParameters, true);
+			for (int index = 0; index < batchParameters.size(); index++) {
+				Map<String, Object> result;
+				try {
+					result = executeMutation(jdbcTemplate, step, batchParameters.get(index), true);
+				} catch (ServiceException exception) {
+					throw new ServiceException(exception.getMessage() + "，索引 " + index);
+				} catch (org.springframework.dao.DataAccessException exception) {
+					throw batchFailure(step, index);
+				}
 				affectedRows += (Integer) result.get("affectedRows");
 				keys.add(result.get("generatedKey"));
 			}
@@ -320,10 +328,23 @@ public class FmDataActionExecutor {
 		SqlParameterSource[] batch = batchParameters.stream()
 				.map(MapSqlParameterSource::new)
 				.toArray(SqlParameterSource[]::new);
-		int[] counts = jdbcTemplate.batchUpdate(step.getSqlContent(), batch);
+		int[] counts;
+		try {
+			counts = jdbcTemplate.batchUpdate(step.getSqlContent(), batch);
+		} catch (org.springframework.dao.DataAccessException exception) {
+			for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+				if (cause instanceof BatchUpdateException failure) {
+					throw batchFailure(step, failedIndex(failure.getUpdateCounts(), batch.length));
+				}
+			}
+			throw exception;
+		}
 		int affectedRows = 0;
 		for (int index = 0; index < counts.length; index++) {
 			int count = counts[index];
+			if (count == Statement.EXECUTE_FAILED) {
+				throw batchFailure(step, index);
+			}
 			if (step.getExpectAffectedRows() != null
 					&& step.getExpectAffectedRows() != count) {
 				throw new ServiceException("Affected Rows 不符合預期："
@@ -335,6 +356,24 @@ public class FmDataActionExecutor {
 		result.put("affectedRows", affectedRows);
 		result.put("batchSize", items.size());
 		return result;
+	}
+
+	// JDBC drivers can continue with EXECUTE_FAILED or stop after the successful prefix.
+	static int failedIndex(int[] counts, int size) {
+		if (counts == null || counts.length > size) {
+			return -1;
+		}
+		for (int index = 0; index < counts.length; index++) {
+			if (counts[index] == Statement.EXECUTE_FAILED) {
+				return index;
+			}
+		}
+		return counts.length < size ? counts.length : -1;
+	}
+
+	private ServiceException batchFailure(FmDataActionStep step, int index) {
+		return new ServiceException("Data Action Step 執行失敗：" + step.getStepCode()
+				+ (index < 0 ? "" : "，索引 " + index));
 	}
 
 	private Object executeStep(NamedParameterJdbcTemplate jdbcTemplate,

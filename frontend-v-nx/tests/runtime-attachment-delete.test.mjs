@@ -119,3 +119,48 @@ test("task removal is staged and batch renewal keeps retained formal files", asy
   assert.deepEqual(data.locked, ["other"]);
   assert.equal(runtime.attachmentFiles.value.proof[0].attachmentId, "keep");
 });
+
+const submitSource = await readFile(new URL("../composables/useRuntimeSubmit.ts", import.meta.url), "utf8");
+const submitCode = await transform(submitSource, {
+  loader: "ts", format: "cjs",
+  define: { "import.meta.env.VITE_SUCCESS_FLAG": '"Y"' },
+});
+
+for (const type of ["datagrid", "editgrid"]) {
+  test(type + " immediate submit waits for confirmed deletion and preserves the surviving row", async () => {
+    const { runtime, items, request, remove } = fixture(type);
+    const sent = [];
+    const sandbox = {
+      module: { exports: {} },
+      require: () => ({
+        ref, toast: { warning() {}, success() {} },
+        FLOWMINT_SYSTEM_FIELDS: { applicantAccount: "applicant" },
+        withoutFlowmintDisplayFields: data => data,
+      }),
+      useApi: async (_, { body }) => {
+        sent.push(structuredClone(body.formData));
+        return { success: "Y", value: {} };
+      },
+    };
+    vm.runInNewContext(submitCode.code, sandbox);
+    const form = { checkValidity: () => true, submission: { data: { items } } };
+    runtime.uploadBatchExpiresDate.value = new Date(Date.now() + 600000).toISOString();
+    const { submit } = sandbox.module.exports.useRuntimeSubmit({
+      ...runtime, canSubmitDataActions: () => true, tenantId: ref("QA"), ownerAccount: ref("user"), idempotencyKey: ref("key"),
+      processDefId: ref("process"), processVersionNo: ref(1), result: ref(null), formDirty: ref(true),
+      selectedForm: ref({ formId: "form", formVersionNo: 1 }),
+      getFormInstance: () => form, getScriptRunner: () => null,
+    });
+    const pending = remove(0);
+    await submit();
+    assert.equal(sent.length, 0);
+    items.shift();
+    await submit();
+    assert.equal(sent.length, 0);
+    request.resolve({ success: "Y" });
+    await pending;
+    await submit();
+    assert.deepEqual(sent, [{ items: [{ proof: ["b", "c"] }] }]);
+    assert.deepEqual(runtime.attachmentFiles.value["items.0.proof"].map(file => file.attachmentId).join(), "b,c");
+  });
+}

@@ -8,7 +8,7 @@ import { ref } from "vue";
 const source = await readFile(new URL("../composables/useFormCustomJavascript.ts", import.meta.url), "utf8");
 const { code } = await transform(source, { loader: "ts", format: "cjs" });
 
-async function fixture() {
+async function fixture(beforeSubmit = "return ctx.getValue(\"total\");") {
   const gate = Promise.withResolvers();
   const sandbox = {
     module: { exports: {} }, gate, setTimeout, clearTimeout,
@@ -32,7 +32,7 @@ async function fixture() {
         await gate.promise;
         await ctx.setValue("total", amount * 2);
       },
-      beforeSubmit(ctx) { return ctx.getValue("total"); }
+      async beforeSubmit(ctx) { ${beforeSubmit} }
     }`,
   });
   return {
@@ -43,6 +43,29 @@ async function fixture() {
     },
   };
 }
+
+test("beforeSubmit redraw updates controls without queuing a Form.io change", async () => {
+  const { form, script } = await fixture("await ctx.redraw(); return ctx.getValue('total');");
+  form.setSubmission = () => { form.changing = true; };
+  let refreshed = false;
+  form.setValue = (submission, flags) => {
+    assert.equal(submission.data.total, 10);
+    assert.equal(flags.noUpdateEvent, true);
+    refreshed = true;
+  };
+  assert.equal(await script.run("beforeSubmit"), 10);
+  assert.equal(refreshed, true);
+});
+
+test("a real edit during beforeSubmit still blocks submission", async () => {
+  const { gate, script, edit } = await fixture("await gate.promise;");
+  const submit = script.run("beforeSubmit");
+  await new Promise(resolve => setImmediate(resolve));
+  const change = edit(7);
+  gate.resolve();
+  await change;
+  await assert.rejects(submit, /檢核期間欄位已變更/);
+});
 
 test("submit waits for the last queued calculation", async () => {
   const { gate, script, edit } = await fixture();

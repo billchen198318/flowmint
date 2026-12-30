@@ -163,6 +163,27 @@ class FmGroovyRetryLogicTest {
     }
 
     @Test
+    void newerSavedRevisionBlocksOriginalRetryBeforeRestoringJob() throws Exception {
+        var old = GroovyRuntimeFixture.previousRevision();
+        row.setInputRevisionNo(old.snapshot().revisionNo());
+        row.setExpectedFormLock(old.expectedFormLock());
+        row.setInputContent(old.snapshot().inputJson());
+        row.setContextContent(old.snapshot().contextJson());
+        row.setInputSha256(old.snapshot().sha256());
+        when(inputs.load(any(), any(), any(), any(), any())).thenReturn(old);
+        logic.preview("T", "invocation");
+        when(inputs.load(any(), any(), any(), any(), any())).thenReturn(GroovyRuntimeFixture.loaded());
+        assertThrows(ServiceException.class, () -> logic.preview("T", "invocation"));
+        assertEquals("GROOVY_RETRY_INVALID", assertThrows(ServiceException.class,
+                () -> logic.retry("T", command("changed", 0, 1))).getMessage());
+        assertEquals(old.snapshot().inputJson(), row.getInputContent());
+        assertEquals("FAILED", row.getStatus());
+        verify(actions, never()).insert(any());
+        verify(executions, never()).rearm("T", "ledger", 1);
+        verify(jobs, never()).restore(any(), any());
+    }
+
+    @Test
     void changedFormOrVersionCannotBecomeAnImplicitRecalculation() throws Exception {
         row.setInputSha256("b".repeat(64));
         assertThrows(ServiceException.class, () -> logic.retry("T", command("changed", 0, 1)));

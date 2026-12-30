@@ -17,6 +17,26 @@ class FmTaskFieldPolicyValidatorTest {
             new FmTaskFieldPolicyValidator(new ObjectMapper());
 
     @Test
+    void salaryUpdatesRespectManagerAndHrPolicies() {
+        String manager = """
+                {"default":"READ","fields":{"salary":"HIDDEN","note":"EDIT","paySlip":"NONE"}}
+                """;
+        String hr = """
+                {"default":"READ","fields":{"salary":"EDIT","paySlip":"READ"}}
+                """;
+        var saved = Map.<String, Object>of("salary", 53000, "paySlip", List.of("QA"), "note", "A");
+        var changed = new java.util.HashMap<>(saved);
+        changed.put("salary", 54000);
+        assertThrows(ServiceException.class, () -> validator.validateChanges(manager, saved, changed));
+        assertDoesNotThrow(() -> validator.validateChanges(hr, saved, changed));
+        changed.put("salary", 53000);
+        changed.put("note", "B");
+        assertDoesNotThrow(() -> validator.validateChanges(manager, saved, changed));
+        changed.remove("paySlip");
+        assertThrows(ServiceException.class, () -> validator.validateChanges(manager, saved, changed));
+    }
+
+    @Test
     void editableGridCannotReplaceReadOnlyProof() {
         String policy = """
                 {"default":"EDIT","fields":{"items[].proof":"READ"}}

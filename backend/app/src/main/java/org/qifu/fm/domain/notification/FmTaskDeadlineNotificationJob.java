@@ -1,7 +1,6 @@
 package org.qifu.fm.domain.notification;
 
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -9,7 +8,6 @@ import java.util.Set;
 
 import org.apache.commons.lang3.StringUtils;
 import org.flowable.engine.TaskService;
-import org.flowable.identitylink.api.IdentityLink;
 import org.flowable.task.api.Task;
 import org.flowable.task.api.TaskQuery;
 import org.qifu.fm.entity.FmTaskPolicy;
@@ -75,28 +73,37 @@ public class FmTaskDeadlineNotificationJob {
         }
     }
 
-    private void notifyTask(Task task, Date now) {
+    private void notifyTask(Task task, Date scanTime) {
         try {
             FmTaskPolicy policy = policy(task);
-            if (policy == null || task.getDueDate() == null) {
+            if (policy == null || deadlineEvent(task, policy, scanTime) == null) {
                 return;
             }
-            String eventType;
-            if (!task.getDueDate().after(now)) {
-                eventType = "TASK_OVERDUE";
-            } else if (policy.getReminderBeforeHours() != null
-                    && !Date.from(task.getDueDate().toInstant().minus(
-                            policy.getReminderBeforeHours(), ChronoUnit.HOURS)).after(now)) {
-                eventType = "TASK_DUE_SOON";
-            } else {
+            // A page can outlive an assignment, a due date change or the task itself.
+            Task current = taskService.createTaskQuery().taskId(task.getId())
+                    .active().includeIdentityLinks().singleResult();
+            if (current == null) {
                 return;
             }
-            notificationPublisher.taskDeadline(policy.getTenantId(), task.getId(),
-                    task.getName(), eventType, recipients(task), now);
+            Date now = new Date();
+            String eventType = deadlineEvent(current, policy, now);
+            if (eventType != null) {
+                notificationPublisher.taskDeadline(policy.getTenantId(), current.getId(),
+                        current.getName(), eventType, recipients(current), now);
+            }
         } catch (Exception exception) {
             LOGGER.warn("FlowMint task deadline notification failed for task {}: {}",
                     task.getId(), exception.getMessage());
         }
+    }
+
+    private String deadlineEvent(Task task, FmTaskPolicy policy, Date now) {
+        Date due = task.getDueDate();
+        if (due == null) return null;
+        if (!due.after(now)) return "TASK_OVERDUE";
+        Integer hours = policy.getReminderBeforeHours();
+        return hours != null && !due.toInstant().minus(hours, ChronoUnit.HOURS).isAfter(now.toInstant())
+                ? "TASK_DUE_SOON" : null;
     }
 
     private FmTaskPolicy policy(Task task) {
@@ -137,15 +144,15 @@ public class FmTaskDeadlineNotificationJob {
     }
 
     private List<String> recipients(Task task) {
-        Set<String> accounts = new LinkedHashSet<>();
         if (StringUtils.isNotBlank(task.getAssignee())) {
-            accounts.add(task.getAssignee());
+            return List.of(task.getAssignee());
         }
-        for (IdentityLink link : taskService.getIdentityLinksForTask(task.getId())) {
+        Set<String> accounts = new LinkedHashSet<>();
+        for (var link : task.getIdentityLinks()) {
             if ("candidate".equals(link.getType()) && StringUtils.isNotBlank(link.getUserId())) {
                 accounts.add(link.getUserId());
             }
         }
-        return new ArrayList<>(accounts);
+        return List.copyOf(accounts);
     }
 }

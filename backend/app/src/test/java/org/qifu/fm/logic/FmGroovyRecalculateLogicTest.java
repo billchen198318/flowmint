@@ -80,8 +80,12 @@ class FmGroovyRecalculateLogicTest {
         row.setStartedAt(Date.from(GroovyRuntimeFixture.START));
         row.setCompletedAt(new Date());
         row.setFormDataId("data");
-        row.setInputRevisionNo(2);
-        row.setInputContent("old-input-evidence");
+        var old = GroovyRuntimeFixture.previousRevision();
+        row.setInputRevisionNo(old.snapshot().revisionNo());
+        row.setExpectedFormLock(old.expectedFormLock());
+        row.setInputContent(old.snapshot().inputJson());
+        row.setInputSha256(old.snapshot().sha256());
+        row.setContextContent(old.snapshot().contextJson());
         row.setBindingSha256(loaded.preparation().bindingSha256());
         row.setManifestSha256(loaded.preparation().manifestSha256());
         process.setTenantId("T");
@@ -155,7 +159,10 @@ class FmGroovyRecalculateLogicTest {
         verify(jobs).recalculate(eq(row), eq("definition"), correlation.capture());
         assertEquals(invocation, FmGroovyJobIdentity.invocationForCorrelation("T", correlation.getValue()));
         assertEquals("FAILED", row.getStatus());
-        assertEquals("old-input-evidence", row.getInputContent());
+        assertEquals(GroovyRuntimeFixture.previousRevision().snapshot().inputJson(), row.getInputContent());
+        assertEquals(GroovyRuntimeFixture.loaded().snapshot().inputJson(), successor.getInputContent());
+        assertNotEquals(row.getInputContent(), successor.getInputContent());
+        assertEquals(4, successor.getExpectedFormLock());
         assertEquals("RECALCULATE", history.getFirst().getActionType());
         assertEquals("IGNORED", history.getFirst().getToStatus());
         assertEquals("operator", history.getFirst().getActor());

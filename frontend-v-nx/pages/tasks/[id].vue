@@ -13,7 +13,7 @@ import {
 import { useFormCustomJavascript } from "@/composables/useFormCustomJavascript";
 import RuntimeAttachmentFields from "@/components/flowmint/start/RuntimeAttachmentFields.vue";
 import {
-  attachmentLocations, hydrateAttachmentFields, serializeAttachmentFields, useRuntimeAttachments,
+  attachmentLocations, downloadFormalAttachment, hydrateAttachmentFields, serializeAttachmentFields, useRuntimeAttachments,
 } from "@/composables/useRuntimeAttachments";
 import { applyTaskFieldPolicy } from "@/composables/useTaskFieldPolicy";
 import type { FormScriptRunner } from "@/types/formCustomJavascript";
@@ -22,7 +22,11 @@ const ProcessProgressModal = defineAsyncComponent(() =>
   import("@/components/flowmint/request/ProcessProgressModal.vue"),
 );
 
-definePageMeta({ layout: "default", middleware: ["auth"] });
+definePageMeta({
+  layout: "default",
+  middleware: ["auth"],
+  key: route => JSON.stringify([route.path, route.query.tenant]),
+});
 
 const route = useRoute();
 const router = useRouter();
@@ -85,7 +89,7 @@ const removeAttachment = async (field: any, file: any) => {
     deletingAttachment.value = false;
   }
 };
-let detachDataActionBridge: (() => void) | null = null;
+let detachDataActionBridge: ReturnType<typeof attachDataActionBridge> | null = null;
 let detachCustomJavascript: (() => Promise<void>) | null = null;
 let runCustomJavascript: FormScriptRunner | null = null;
 
@@ -307,22 +311,7 @@ const load = async () => {
     loading.value = false;
   }
 };
-const downloadAttachment = async (attachment: any) => {
-  try {
-    const content: any = await useApi(
-      `/fm/attachments/${attachment.attachmentId}/download`,
-      { responseType: "blob", headers: { "X-FlowMint-Tenant": tenantId } },
-    );
-    const url = URL.createObjectURL(content);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = attachment.fileName;
-    anchor.click();
-    URL.revokeObjectURL(url);
-  } catch {
-    toast.warning("附件下載失敗");
-  }
-};
+const downloadAttachment = (attachment: any) => downloadFormalAttachment(tenantId, attachment);
 const submitActionOnce = async () => {
   if (detail.value?.parallelAddSignTask && !comment.value.trim()) {
     toast.warning("平行加簽意見必填");
@@ -376,6 +365,7 @@ const submitActionOnce = async () => {
     let editedFormData: Record<string, unknown> | null = null;
     let sessionId: string | undefined;
     if (submitsForm) {
+      if (detachDataActionBridge && !detachDataActionBridge.canSubmit()) return;
       if (uploadingField.value || deletingAttachment.value) return;
       if (attachmentFields.value.some(field => field.orphaned)) {
         toast.warning("請先移除已刪除明細列的暫存附件");
@@ -420,6 +410,7 @@ const submitActionOnce = async () => {
         return;
       }
     }
+    if (submitsForm && detachDataActionBridge && !detachDataActionBridge.canSubmit()) return;
     const response: any = actionType.value === "PARALLEL_ADD_SIGN"
       ? await post("/tasks/start-parallel-add-sign", {
           taskId: route.params.id,

@@ -89,8 +89,10 @@ class FmTaskDeadlineNotificationJobTest {
         when(task.getAssignee()).thenReturn("member");
         when(task.getName()).thenReturn("平行加簽");
         when(task.getDueDate()).thenReturn(new Date(System.currentTimeMillis() - 1000));
-        when(taskService.getIdentityLinksForTask("parallel-task"))
-                .thenReturn(List.of());
+        when(query.taskId("parallel-task")).thenReturn(query);
+        when(query.active()).thenReturn(query);
+        when(query.includeIdentityLinks()).thenReturn(query);
+        when(query.singleResult()).thenReturn(task);
         when(taskService.getVariable("parent-task",
                 FmTaskAssignmentListener.VARIABLE_TENANT_ID)).thenReturn("tenant");
         when(taskService.getVariable("parent-task",

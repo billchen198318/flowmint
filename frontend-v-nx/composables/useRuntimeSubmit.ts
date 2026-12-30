@@ -17,12 +17,15 @@ interface RuntimeSubmitOptions {
   uploadSessionId: Ref<string>;
   uploadBatchExpiresDate: Ref<string>;
   createUploadBatch: (expired: boolean) => Promise<boolean>;
+  pendingDeletes: Ref<number>;
+  refreshAttachmentFields: () => void;
   attachmentFields: Ref<any[]>;
   attachmentFiles: Ref<Record<string, any[]>>;
   result: Ref<any>;
   formDirty: Ref<boolean>;
   getFormInstance: () => any;
   getScriptRunner: () => FormScriptRunner | null;
+  canSubmitDataActions: () => boolean;
 }
 
 export const useRuntimeSubmit = (options: RuntimeSubmitOptions) => {
@@ -36,6 +39,25 @@ export const useRuntimeSubmit = (options: RuntimeSubmitOptions) => {
     "Idempotency-Key": options.idempotencyKey.value,
   });
 
+  const attachmentsReady = () => {
+    if (options.pendingDeletes.value) {
+      toast.warning("附件刪除中，請稍後再送出");
+      return false;
+    }
+    options.refreshAttachmentFields();
+    if (options.attachmentFields.value.some((field: any) => field.orphaned)) {
+      toast.warning("請先刪除已移除表單列的暫存附件");
+      return false;
+    }
+    const missingAttachment = options.attachmentFields.value.find((field: any) =>
+      field.validate?.required && !options.attachmentFiles.value[field.stateKey]?.length);
+    if (missingAttachment) {
+      toast.warning(`${missingAttachment.label || missingAttachment.key} 為必填附件`);
+      return false;
+    }
+    return true;
+  };
+
   const submitOnce = async () => {
     const formInstance = options.getFormInstance();
     const selectedForm = options.selectedForm.value;
@@ -44,16 +66,7 @@ export const useRuntimeSubmit = (options: RuntimeSubmitOptions) => {
       toast.warning("請完成表單必填欄位");
       return;
     }
-    if (options.attachmentFields.value.some((field: any) => field.orphaned)) {
-      toast.warning("請先刪除已移除表單列的暫存附件");
-      return;
-    }
-    const missingAttachment = options.attachmentFields.value.find((field: any) =>
-      field.validate?.required && !options.attachmentFiles.value[field.stateKey]?.length);
-    if (missingAttachment) {
-      toast.warning(`${missingAttachment.label || missingAttachment.key} 為必填附件`);
-      return;
-    }
+    if (!options.canSubmitDataActions() || !attachmentsReady()) return;
     const scriptRunner = options.getScriptRunner();
     try {
       const validation = await scriptRunner?.("beforeSubmit");
@@ -72,6 +85,7 @@ export const useRuntimeSubmit = (options: RuntimeSubmitOptions) => {
       toast.warning("送出前處理後表單檢核未通過，請確認欄位內容");
       return;
     }
+    if (!options.canSubmitDataActions() || !attachmentsReady()) return;
     const renderedFormData = formInstance.submission?.data || {};
     const ownerAccount = String(
       renderedFormData[FLOWMINT_SYSTEM_FIELDS.applicantAccount]

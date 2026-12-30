@@ -1,12 +1,16 @@
 package org.qifu.fm.domain.externalapi;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -19,10 +23,21 @@ import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mybatis.spring.SqlSessionFactoryBean;
+import org.mybatis.spring.SqlSessionTemplate;
+import org.qifu.fm.mapper.FmApiRequestMapper;
+import org.qifu.fm.service.impl.FmApiRequestServiceImpl;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.qifu.base.exception.ServiceException;
 import org.qifu.base.model.DefaultResult;
 import org.qifu.base.util.UserLocalUtils;
+import org.qifu.fm.controller.FmExternalRequestController;
 import org.qifu.fm.dto.command.FmProcessSubmitCommand;
+import org.qifu.fm.dto.external.FmExternalRequest;
 import org.qifu.fm.dto.external.FmExternalRequestSubmitRequest;
 import org.qifu.fm.dto.view.FmProcessSubmitView;
 import org.qifu.fm.entity.FmApiRequest;
@@ -193,7 +208,111 @@ class FmExternalSubmitTransactionTest {
         assertEquals(1, transactions.commits);
     }
 
+    @Test
+    void lostResponseReplaysCommittedDocumentWithoutStartingAnotherProcess() throws Exception {
+        try (var source = new SingleConnectionDataSource("jdbc:h2:mem:;MODE=MariaDB", true)) {
+            var db = new JdbcTemplate(source);
+            var ledger = createLedger(source, db);
+            var manager = new DataSourceTransactionManager(source);
+            var first = service(ledger, manager);
+            first.submit(OffsetDateTime.now(), request(), "lost-response"); // Drop the committed response.
+            var submitted = db.queryForObject(
+                    "SELECT COMPLETED_AT FROM fm_api_request WHERE REQUEST_STATUS='SUCCEEDED'",
+                    java.sql.Timestamp.class);
+            FmExternalApiContext.clear();
+            var retry = service(ledger, manager);
+            var replay = retry.submit(OffsetDateTime.now(), request(), "lost-response");
+            assertTrue(replay.idempotentReplay());
+            assertEquals("process-instance", replay.processInstanceId());
+            assertEquals("process-instance", replay.flowableProcessInstanceId());
+            assertEquals("number", replay.documentNumber());
+            assertEquals("business", replay.businessKey());
+            assertEquals("form-data", replay.formDataId());
+            assertEquals(submitted.getTime(), replay.submittedAt().getTime());
+            assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM fm_api_request", Integer.class));
+            verify(runtime).submitAs(any(), eq("starter"));
+        }
+    }
+
+    private IFmApiRequestService createLedger(SingleConnectionDataSource source, JdbcTemplate db)
+            throws Exception {
+        db.execute("""
+                CREATE TABLE fm_api_request (
+                    OID VARCHAR PRIMARY KEY, TENANT_ID VARCHAR, API_REQUEST_ID VARCHAR,
+                    CLIENT_ID VARCHAR, KEY_ID VARCHAR, IDEMPOTENCY_KEY_HASH VARCHAR, PAYLOAD_HASH VARCHAR,
+                    PROCESS_DEF_ID VARCHAR, PROCESS_VERSION_NO INT, FORM_ID VARCHAR, FORM_VERSION_NO INT,
+                    FORM_SCHEMA_HASH VARCHAR, INITIATOR_ACCOUNT VARCHAR, APPLICANT_ACCOUNT VARCHAR,
+                    APPLICANT_ORG_UNIT_ID VARCHAR, SOURCE_SYSTEM VARCHAR, SOURCE_DOCUMENT_TYPE VARCHAR,
+                    SOURCE_DOCUMENT_NO VARCHAR, PROCESS_INSTANCE_ID VARCHAR, FLOWABLE_PROCESS_INSTANCE_ID VARCHAR,
+                    BUSINESS_KEY VARCHAR, DOCUMENT_NUMBER VARCHAR, FORM_DATA_ID VARCHAR, REQUEST_STATUS VARCHAR,
+                    RESULT_CODE VARCHAR, SAFE_ERROR_MESSAGE VARCHAR, COMPLETED_AT TIMESTAMP(3), LOCK_VERSION INT,
+                    CUSERID VARCHAR, CDATE TIMESTAMP(3), UUSERID VARCHAR, UDATE TIMESTAMP(3),
+                    UNIQUE (TENANT_ID, CLIENT_ID, IDEMPOTENCY_KEY_HASH))
+                """);
+        var factory = new SqlSessionFactoryBean();
+        factory.setDataSource(source);
+        factory.setMapperLocations(new ClassPathResource("org/qifu/core/mapper/DB1Config.xml"),
+                new ClassPathResource("org/qifu/fm/mapper/FmApiRequestMapper.xml"));
+        var session = new SqlSessionTemplate(factory.getObject());
+        return new FmApiRequestServiceImpl(session.getMapper(FmApiRequestMapper.class));
+    }
+
+    @Test
+    void payloadConflictDoesNotOverwriteOriginalOrBlockAnotherClient() throws Exception {
+        try (var source = new SingleConnectionDataSource("jdbc:h2:mem:;MODE=MariaDB", true)) {
+            var db = new JdbcTemplate(source);
+            var submit = service(createLedger(source, db), new DataSourceTransactionManager(source));
+            var controller = new FmExternalRequestController(submit, mock(FmExternalRequestStatusService.class));
+            when(runtime.submitAs(any(), eq("starter")))
+                    .thenReturn(result(new FmProcessSubmitView("A", "doc-A", "data-A", "instance-A", "RUNNING")))
+                    .thenReturn(result(new FmProcessSubmitView("B", "doc-B", "data-B", "instance-B", "RUNNING")));
+            var firstClient = FmExternalApiContext.requireScope("runtime.request.submit");
+            var first = submit.submit(OffsetDateTime.now(), request(), "shared-key");
+            assertFalse(first.idempotentReplay());
+            var changed = new FmExternalRequestSubmitRequest("process", 1, "form", 1, "hash",
+                    Map.of("amount", 20), "starter", "applicant", null, null, null);
+            var conflict = controller.submit("shared-key", new FmExternalRequest<>(OffsetDateTime.now(), changed),
+                    mock(jakarta.servlet.http.HttpServletRequest.class));
+            assertEquals(409, conflict.getStatusCode().value());
+            assertFalse(conflict.getBody().success());
+            assertNull(conflict.getBody().data());
+            assertEquals("IDEMPOTENCY_PAYLOAD_MISMATCH", conflict.getBody().error().code());
+            assertTrue(conflict.getBody().error().message().contains("different payload"));
+            assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM fm_api_request", Integer.class));
+            verify(runtime).submitAs(any(), eq("starter"));
+
+            FmExternalApiContext.set(new FmExternalApiPrincipal("tenant", "client-b", "CLIENT-B",
+                    "key-b", Set.of("runtime.request.submit"), Set.of("process"),
+                    Set.of("starter"), 60, 1000, "192.0.2.1"));
+            var second = submit.submit(OffsetDateTime.now(), request(), "shared-key");
+            assertFalse(second.idempotentReplay());
+            assertEquals("doc-B", second.documentNumber());
+            var replayB = submit.submit(OffsetDateTime.now(), request(), "shared-key");
+            assertTrue(replayB.idempotentReplay());
+            assertEquals("instance-B", replayB.processInstanceId());
+            FmExternalApiContext.set(firstClient);
+            var replayA = submit.submit(OffsetDateTime.now(), request(), "shared-key");
+            assertTrue(replayA.idempotentReplay());
+            assertEquals("instance-A", replayA.processInstanceId());
+            assertEquals("doc-A", replayA.documentNumber());
+            assertEquals(List.of("doc-A", "doc-B"), db.queryForList(
+                    "SELECT DOCUMENT_NUMBER FROM fm_api_request WHERE REQUEST_STATUS='SUCCEEDED' ORDER BY CLIENT_ID",
+                    String.class));
+            assertEquals(1, db.queryForObject(
+                    "SELECT COUNT(DISTINCT IDEMPOTENCY_KEY_HASH) FROM fm_api_request", Integer.class));
+            var commands = ArgumentCaptor.forClass(FmProcessSubmitCommand.class);
+            verify(runtime, times(2)).submitAs(commands.capture(), eq("starter"));
+            assertNotEquals(commands.getAllValues().get(0).idempotencyKey(),
+                    commands.getAllValues().get(1).idempotencyKey());
+        }
+    }
+
     private FmExternalRequestSubmitService service() throws ServiceException {
+        return service(requests, transactions);
+    }
+
+    private FmExternalRequestSubmitService service(IFmApiRequestService requests,
+            PlatformTransactionManager transactions) throws ServiceException {
         FmExternalApiContext.set(new FmExternalApiPrincipal("tenant", "client", "CLIENT",
                 "key", Set.of("runtime.request.submit"), Set.of("process"),
                 Set.of("starter"), 60, 1000, "192.0.2.1"));

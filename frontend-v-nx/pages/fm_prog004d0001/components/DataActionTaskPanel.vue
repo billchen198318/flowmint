@@ -29,36 +29,47 @@ const updateProperties = (properties: Record<string, unknown>) => {
   props.modeler.get("modeling").updateProperties(props.element, properties);
 };
 
+let optionsRequest = 0;
+let metadataRequest = 0;
 const loadActions = async () => {
+  const request = ++optionsRequest;
+  const tenant = props.tenantId;
   actionOptions.value = [];
+  loadingActions.value = false;
   if (!props.tenantId) return;
   loadingActions.value = true;
   try {
     const response = await getAxiosInstance().post(
       `${import.meta.env.VITE_API_URL}/fm/data-actions/options`,
       {},
-      { headers: { "X-FlowMint-Tenant": props.tenantId } },
+      { headers: { "X-FlowMint-Tenant": tenant } },
     );
+    if (request !== optionsRequest || tenant !== props.tenantId) return;
     if (!responseOk(response)) {
       toast.warning(escapeQifuHtmlMsg(response.data?.message || "Data Action 選項載入失敗"));
       return;
     }
     actionOptions.value = response.data?.value || [];
   } finally {
-    loadingActions.value = false;
+    if (request === optionsRequest) loadingActions.value = false;
   }
 };
 
 const loadMetadata = async (selectedActionCode = actionCode.value) => {
+  const request = ++metadataRequest;
+  const tenant = props.tenantId;
+  const element = props.element;
   metadata.value = null;
+  loadingMetadata.value = false;
   if (!props.tenantId || !selectedActionCode) return;
   loadingMetadata.value = true;
   try {
     const response = await getAxiosInstance().post(
       `${import.meta.env.VITE_API_URL}/fm/data-actions/${encodeURIComponent(selectedActionCode)}/metadata`,
       {},
-      { headers: { "X-FlowMint-Tenant": props.tenantId } },
+      { headers: { "X-FlowMint-Tenant": tenant } },
     );
+    if (request !== metadataRequest || tenant !== props.tenantId || element !== props.element) return;
     if (!responseOk(response)) {
       toast.warning(escapeQifuHtmlMsg(response.data?.message || "Data Action metadata 載入失敗"));
       return;
@@ -68,7 +79,7 @@ const loadMetadata = async (selectedActionCode = actionCode.value) => {
       updateProperties({ actionVersion: Number(metadata.value.versionNo) });
     }
   } finally {
-    loadingMetadata.value = false;
+    if (request === metadataRequest) loadingMetadata.value = false;
   }
 };
 
@@ -92,7 +103,7 @@ const validateJson = (label: string, value: string) => {
 };
 
 watch(() => props.tenantId, loadActions, { immediate: true });
-watch(() => props.element?.id, loadMetadata, { immediate: true });
+watch([() => props.tenantId, () => props.element], () => loadMetadata(), { immediate: true });
 </script>
 
 <template>

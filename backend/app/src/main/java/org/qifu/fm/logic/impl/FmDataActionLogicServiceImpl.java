@@ -40,6 +40,7 @@ import org.qifu.fm.service.IFmDataActionStepService;
 import org.qifu.fm.service.IFmDataActionVersionService;
 import org.qifu.fm.service.IFmDataSourcePoolService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import tools.jackson.core.type.TypeReference;
@@ -180,11 +181,17 @@ public class FmDataActionLogicServiceImpl
 	}
 
 	@Override
+	// Read the master, draft configuration and SQL steps from one snapshot.
+	@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 	public DefaultResult<FmDataActionExecutionView> preview(String tenantId,
 			String actionId,
-			Integer versionNo, Map<String, Object> request, String loginAccount)
+			Integer versionNo, Integer expectedLockVersion,
+			Map<String, Object> request, String loginAccount)
 			throws ServiceException {
 		FmDataAction action = findByActionId(tenantId, actionId);
+		if (expectedLockVersion == null || !expectedLockVersion.equals(action.getLockVersion())) {
+			throw new ServiceException("草稿版本已變更或缺少版本資訊，請重新載入確認後再執行 Preview");
+		}
 		FmDataActionVersion version = findVersion(action.getTenantId(),
 				actionId, versionNo);
 		if (!"DRAFT".equals(version.getVersionStatus())) {

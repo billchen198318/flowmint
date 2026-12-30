@@ -1,5 +1,5 @@
 import { useRuntimeConfig } from '#app'
-import { getCsrfTokenCookie, setCsrfTokenStorage, userLogoutClearCookie } from '../components/BaseHelper'
+import { getCsrfTokenCookie, setCsrfTokenStorage, userLogoutClearCookie, redirectToLogin } from '../components/BaseHelper'
 import { useBaseStore } from '../store/baseStore'
 
 // 2026-06-01 add to prevent refresh token storm
@@ -113,7 +113,7 @@ export const useApi = async (url: string, opts: any = {}) => {
         if (typeof window !== 'undefined') {
           // Only the "leader" request shows the alert
           alert(`${err.response?.status || 'Unknown'}: 作業逾時或無相關使用授權，請重新登入`)
-          window.location.href = '/login'
+          redirectToLogin()
         }
         
         if (err && typeof err === 'object') err.__isRefreshed = true
@@ -131,7 +131,7 @@ export const useApi = async (url: string, opts: any = {}) => {
           // If it reached here, it's either excluded or refresh failed
           if (url.includes('/auth/refreshNewToken')) {
             alert('請重新登入系統!')
-            window.location.href = '/login'
+            redirectToLogin()
           } else if (url.includes('/auth/signin')) {
             // Login failed, don't alert here as login.vue handles it
           } else {

@@ -1,12 +1,12 @@
 package org.qifu.fm.domain.ai;
 
-import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 import org.apache.commons.lang3.StringUtils;
 import org.qifu.base.exception.ServiceException;
+import org.qifu.fm.domain.runtime.FmTaskFieldPolicyValidator;
 import org.qifu.fm.dto.view.FmTaskActionView;
 import org.qifu.fm.dto.view.FmTaskDetailView;
 import org.springframework.stereotype.Component;
@@ -24,7 +24,7 @@ public class FmAiContextBuilder {
 			"container", "columns", "fieldset", "panel", "table", "tabs",
 			"well", "datagrid", "editgrid");
 	private static final Set<String> EXCLUDED_TYPES = Set.of(
-			"password", "hidden", "button", "htmlelement", "content");
+			"file", "password", "hidden", "button", "htmlelement", "content");
 	private static final Set<String> SENSITIVE_KEY_PARTS = Set.of(
 			"password", "passwd", "secret", "token", "apikey", "api_key",
 			"authorization", "cookie", "sql", "script", "credential");
@@ -48,7 +48,10 @@ public class FmAiContextBuilder {
 		applicant.put("account", safe(detail.task().ownerAccount(), 100));
 		ArrayNode form = context.putArray("form");
 		JsonNode schema = parseSchema(detail.schemaContent());
-		collectComponents(schema.path("components"), detail.formData(), form, "");
+		if (StringUtils.isNotBlank(detail.fieldPolicy())) {
+			JsonNode policy = new FmTaskFieldPolicyValidator(objectMapper).parsePolicy(detail.fieldPolicy());
+			collectComponents(schema.path("components"), detail.formData(), form, "", policy, "");
+		}
 		ArrayNode history = context.putArray("history");
 		if (detail.actions() != null) {
 			int first = Math.max(0, detail.actions().size() - 50);
@@ -67,19 +70,20 @@ public class FmAiContextBuilder {
 	}
 
 	void collectComponents(JsonNode components, Map<String, Object> data,
-			ArrayNode output, String prefix) {
+			ArrayNode output, String prefix, JsonNode policy, String gridPath) {
 		if (!components.isArray()) {
 			return;
 		}
 		for (JsonNode component : components) {
 			String type = StringUtils.lowerCase(component.path("type").asText());
 			String key = component.path("key").asText();
-			if (excluded(component, type, key)) {
+			if (excluded(component, type, key) || (StringUtils.isNotBlank(key)
+					&& !visible(policy, gridPath, prefix, key))) {
 				continue;
 			}
 			JsonNode nested = component.path("components");
 			if (nested.isArray() || CONTAINER_TYPES.contains(type)) {
-				collectNested(component, data, output, prefix, key);
+				collectNested(component, data, output, prefix, key, policy, gridPath);
 				continue;
 			}
 			if (StringUtils.isBlank(key) || data == null || !data.containsKey(key)) {
@@ -93,34 +97,36 @@ public class FmAiContextBuilder {
 	}
 
 	private void collectNested(JsonNode component, Map<String, Object> data,
-			ArrayNode output, String prefix, String key) {
+			ArrayNode output, String prefix, String key, JsonNode policy, String gridPath) {
 		String type = StringUtils.lowerCase(component.path("type").asText());
 		if (Set.of("datagrid", "editgrid").contains(type)) {
-			collectGrid(component, data, output, prefix, key);
+			collectGrid(component, data, output, prefix, key, policy, gridPath);
 			return;
 		}
 		Map<String, Object> nestedData = data;
-		if ("container".equals(type) && StringUtils.isNotBlank(key)
-				&& data != null && data.get(key) instanceof Map<?, ?> values) {
+		if ("container".equals(type)) {
+			if (StringUtils.isBlank(key) || data == null || !(data.get(key) instanceof Map<?, ?> values)) {
+				return;
+			}
 			nestedData = stringKeyMap(values);
 			prefix += key + ".";
 		}
 		JsonNode nested = component.path("components");
 		if (nested.isArray()) {
-			collectComponents(nested, nestedData, output, prefix);
+			collectComponents(nested, nestedData, output, prefix, policy, gridPath);
 		}
 		for (JsonNode column : component.path("columns")) {
-			collectComponents(column.path("components"), nestedData, output, prefix);
+			collectComponents(column.path("components"), nestedData, output, prefix, policy, gridPath);
 		}
 		for (JsonNode row : component.path("rows")) {
 			for (JsonNode cell : row) {
-				collectComponents(cell.path("components"), nestedData, output, prefix);
+				collectComponents(cell.path("components"), nestedData, output, prefix, policy, gridPath);
 			}
 		}
 	}
 
 	private void collectGrid(JsonNode component, Map<String, Object> data,
-			ArrayNode output, String prefix, String key) {
+			ArrayNode output, String prefix, String key, JsonNode policy, String gridPath) {
 		if (StringUtils.isBlank(key) || data == null || !(data.get(key) instanceof Iterable<?> rows)) {
 			return;
 		}
@@ -134,7 +140,8 @@ public class FmAiContextBuilder {
 				continue;
 			}
 			ArrayNode fields = objectMapper.createArrayNode();
-			collectComponents(component.path("components"), stringKeyMap(values), fields, "");
+			collectComponents(component.path("components"), stringKeyMap(values), fields, "", policy,
+					gridPath + prefix + key + "[].");
 			ObjectNode safeRow = safeRows.addObject();
 			for (JsonNode field : fields) {
 				safeRow.set(field.path("key").asText(), field.path("value"));
@@ -154,6 +161,18 @@ public class FmAiContextBuilder {
 			}
 		});
 		return result;
+	}
+
+	private boolean visible(JsonNode policy, String gridPath, String prefix, String key) {
+		JsonNode fields = policy.path("fields");
+		String fallback = policy.path("default").asString("READ");
+		String flat = fields.path(gridPath + key).asString(fallback);
+		String qualified = fields.path(gridPath + prefix + key).asString(flat);
+		return readable(flat) && readable(qualified);
+	}
+
+	private boolean readable(String access) {
+		return "READ".equalsIgnoreCase(access) || "EDIT".equalsIgnoreCase(access);
 	}
 
 	private boolean excluded(JsonNode component, String type, String key) {
@@ -182,19 +201,7 @@ public class FmAiContextBuilder {
 			}
 			return result;
 		}
-		if (value.isObject()) {
-			ObjectNode result = objectMapper.createObjectNode();
-			Iterator<Map.Entry<String, JsonNode>> fields = value.properties().iterator();
-			while (fields.hasNext()) {
-				Map.Entry<String, JsonNode> field = fields.next();
-				if (!SENSITIVE_KEY_PARTS.stream().anyMatch(
-						field.getKey().toLowerCase(Locale.ROOT)::contains)) {
-					result.set(field.getKey(), safeValue(field.getValue()));
-				}
-			}
-			return result;
-		}
-		return value;
+		return value.isObject() ? objectMapper.nullNode() : value;
 	}
 
 	private JsonNode parseSchema(String schemaContent) throws ServiceException {
