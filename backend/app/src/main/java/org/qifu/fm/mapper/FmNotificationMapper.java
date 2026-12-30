@@ -20,6 +20,8 @@ public interface FmNotificationMapper extends IBaseMapper<FmNotification, String
 
 	int insertIfAbsent(FmNotification notification);
 
+	String lockEventOid(FmNotification notification);
+
 	List<FmNotification> findPendingEmail(Map<String, Object> paramMap);
 
 	FmNotification findEmailByProviderMessageId(Map<String, Object> paramMap);

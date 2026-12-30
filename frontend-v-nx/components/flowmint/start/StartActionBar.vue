@@ -18,7 +18,7 @@ defineEmits<{ submit: [] }>();
       @click="$emit('submit')"
     >
       <span v-if="submitting" class="spinner-border spinner-border-sm me-2"></span>
-      {{ uploading ? "附件上傳中" : "送出申請" }}
+      {{ uploading ? "附件處理中" : "送出申請" }}
     </button>
   </div>
 </template>

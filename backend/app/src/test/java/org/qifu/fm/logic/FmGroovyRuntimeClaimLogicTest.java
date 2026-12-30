@@ -179,6 +179,22 @@ class FmGroovyRuntimeClaimLogicTest {
     }
 
     @Test
+    void recordsTimeoutOnBothAttemptAndExecution() throws Exception {
+        var claim = new IFmGroovyRuntimeClaimLogicService.Claim("T", "ledger", "invocation", "attempt", 1);
+        var row = new FmSystemTaskExecution();
+        row.setOid("ledger");
+        row.setGeneration(1);
+        row.setStatus("RUNNING");
+        when(executions.lockInvocation("T", "invocation")).thenReturn(row);
+        var now = Date.from(GroovyRuntimeFixture.START.plusMillis(123));
+        when(attempts.finish("T", "ledger", "attempt", 1, "FAILED", now, "GROOVY_TIMEOUT")).thenReturn(1);
+        when(executions.fail("T", "ledger", 1, now, "GROOVY_TIMEOUT")).thenReturn(1);
+        logic.fail(claim, "GROOVY_TIMEOUT");
+        verify(attempts).finish("T", "ledger", "attempt", 1, "FAILED", now, "GROOVY_TIMEOUT");
+        verify(executions).fail("T", "ledger", 1, now, "GROOVY_TIMEOUT");
+    }
+
+    @Test
     void lateFailureDoesNotOverwriteSucceededOrCancelledGeneration() throws Exception {
         var claim = new IFmGroovyRuntimeClaimLogicService.Claim("T", "ledger", "invocation", "attempt", 1);
         var row = new FmSystemTaskExecution();

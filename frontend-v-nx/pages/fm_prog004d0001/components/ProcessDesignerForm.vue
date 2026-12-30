@@ -21,6 +21,7 @@ import {
   MAX_PROCESS_BUNDLE_BYTES,
   createProcessVersionBundle,
   parseProcessVersionBundle,
+  missingFormMessage,
   serializeProcessVersionBundle,
   stageProcessBundleModeler,
   validateProcessBundleDiagram,
@@ -678,6 +679,11 @@ const validateSequenceFlows = () => {
         /flowmintFormData\.([A-Za-z][A-Za-z0-9_]*)/g,
       )) {
         if (!fieldKeys.has(fieldName[1])) {
+          const missing = missingFormMessage(selectedVersion.value?.taskForms || [], publishedForms.value);
+          if (missing) {
+            toast.warning(escapeQifuHtmlMsg(missing));
+            return false;
+          }
           toast.warning(
             `${businessObject?.name || flow.id} 引用了不存在的表單欄位 ${fieldName[1]}`,
           );
@@ -1043,7 +1049,9 @@ const applyVersionBundle = async (
     modeler.get("canvas").zoom("fit-viewport");
     clearResolverPreview();
     importedBundlePending.value = true;
-    toast.success("已匯入至畫面草稿，請按儲存草稿完成保存");
+    const missing = missingFormMessage(bundle.taskForms, publishedForms.value);
+    if (missing) toast.warning(escapeQifuHtmlMsg("已匯入至畫面草稿，尚未儲存。" + missing));
+    else toast.success("已匯入至畫面草稿，請按儲存草稿完成保存");
   } finally {
     if (!installed) staged?.destroy();
     hideLoading();

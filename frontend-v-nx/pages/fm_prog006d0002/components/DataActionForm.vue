@@ -141,15 +141,19 @@ const clear = async () => {
   pools.value = [];
 };
 
+let poolRequest = 0;
 const loadPools = async () => {
+  const request = ++poolRequest;
+  const tenant = form.value.tenantId;
   pools.value = [];
   form.value.poolId = props.edit ? form.value.poolId : "";
   if (!form.value.tenantId) {
     return;
   }
   const response = await post("/pool-options", {
-    tenantId: form.value.tenantId,
+    tenantId: tenant,
   });
+  if (request !== poolRequest || tenant !== form.value.tenantId) return;
   pools.value = response.data?.value || [];
 };
 
@@ -260,9 +264,9 @@ const save = async () => {
   }
 };
 
-const isSavedDraft = () => {
+const isSavedDraft = (operation = "發布") => {
   if (JSON.stringify(form.value) === savedDraft) return true;
-  toast.warning("有尚未儲存的修改，請先儲存草稿再發布。");
+  toast.warning(`有尚未儲存的修改，請先儲存草稿再${operation}。`);
   return false;
 };
 
@@ -303,11 +307,20 @@ const publish = async (oid: string, lockVersion: number) => {
   }
 };
 
+let previewRevision = 0;
+watch([form, previewRequest], () => {
+  previewRevision++;
+  previewResult.value = null;
+}, { deep: true });
+
 const preview = async () => {
+  const revision = ++previewRevision;
+  previewResult.value = null;
   if (!form.value.actionId || !form.value.draftVersionNo) {
     toast.warning("請先儲存草稿後再執行 Preview");
     return;
   }
+  if (!isSavedDraft("執行 Preview")) return;
   let request: Record<string, unknown>;
   try {
     request = JSON.parse(previewRequest.value);
@@ -325,9 +338,11 @@ const preview = async () => {
       "/preview";
     const response = await post(path, {
       tenantId: form.value.tenantId,
+      lockVersion: form.value.lockVersion,
       request,
       commit: false,
     });
+    if (revision !== previewRevision) return;
     if (response.data?.success !== import.meta.env.VITE_SUCCESS_FLAG) {
       toast.warning(
         escapeQifuHtmlMsg(response.data?.message || "Preview 執行失敗"),
@@ -337,6 +352,7 @@ const preview = async () => {
     previewResult.value = response.data.value;
     toast.success("Preview 完成，所有異動已 Rollback");
   } catch (error: unknown) {
+    if (revision !== previewRevision) return;
     const message = error instanceof Error ? error.message : "Preview 執行失敗";
     toast.error(escapeQifuHtmlMsg(message));
   } finally {
@@ -358,14 +374,13 @@ watch(
     if (!props.edit || previous) {
       form.value.poolId = "";
     }
-    if (current) {
-      try {
-        await loadPools();
-      } catch (error: unknown) {
-        const message =
-          error instanceof Error ? error.message : "載入 DataSource Pool 失敗";
-        toast.error(escapeQifuHtmlMsg(message));
-      }
+    try {
+      await loadPools();
+    } catch (error: unknown) {
+      if (current !== form.value.tenantId) return;
+      const message =
+        error instanceof Error ? error.message : "載入 DataSource Pool 失敗";
+      toast.error(escapeQifuHtmlMsg(message));
     }
   },
 );
@@ -736,6 +751,7 @@ onMounted(async () => {
     <div class="card-header">Preview（預設 Rollback）</div>
     <div class="card-body">
       <label for="previewRequest" class="form-label">測試 JSON Body</label>
+      <p class="small text-muted">Preview 使用已儲存的草稿。修改設定後請先儲存，修改測試 JSON 後請重新執行。</p>
       <textarea
         id="previewRequest"
         v-model="previewRequest"

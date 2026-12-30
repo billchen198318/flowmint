@@ -140,13 +140,19 @@ const apiPost = (path: string, body: unknown = {}) =>
 const responseOk = (response: any) =>
   response.data?.success === import.meta.env.VITE_SUCCESS_FLAG;
 
+let optionsRequest = 0;
+let metadataRequest = 0;
 const loadOptions = async () => {
+  const request = ++optionsRequest;
+  const tenant = props.tenantId;
+  resetEditor();
   actionOptions.value = [];
-  metadata.value = null;
+  loadingOptions.value = false;
   if (!props.tenantId) return;
   loadingOptions.value = true;
   try {
     const response = await apiPost("/fm/data-actions/options");
+    if (request !== optionsRequest || tenant !== props.tenantId) return;
     if (!responseOk(response)) {
       toast.warning(
         escapeQifuHtmlMsg(response.data?.message || "讀取 Data Action 清單失敗"),
@@ -155,20 +161,27 @@ const loadOptions = async () => {
     }
     actionOptions.value = response.data?.value || [];
   } catch (error: unknown) {
+    if (request !== optionsRequest || tenant !== props.tenantId) return;
     toast.error(error instanceof Error ? error.message : "讀取 Data Action 清單失敗");
   } finally {
-    loadingOptions.value = false;
+    if (request === optionsRequest) loadingOptions.value = false;
   }
 };
 
 const loadMetadata = async (resetMappings = false) => {
+  const request = ++metadataRequest;
+  const tenant = props.tenantId;
+  const code = actionCode.value;
+  const current = () => request === metadataRequest && tenant === props.tenantId && code === actionCode.value;
   metadata.value = null;
+  loadingMetadata.value = false;
   if (!props.tenantId || !actionCode.value) return;
   loadingMetadata.value = true;
   try {
     const response = await apiPost(
       `/fm/data-actions/${encodeURIComponent(actionCode.value)}/metadata`,
     );
+    if (!current()) return;
     if (!responseOk(response)) {
       toast.warning(
         escapeQifuHtmlMsg(response.data?.message || "讀取 Data Action Metadata 失敗"),
@@ -187,11 +200,12 @@ const loadMetadata = async (resetMappings = false) => {
       }));
     }
   } catch (error: unknown) {
+    if (!current()) return;
     toast.error(
       error instanceof Error ? error.message : "讀取 Data Action Metadata 失敗",
     );
   } finally {
-    loadingMetadata.value = false;
+    if (request === metadataRequest) loadingMetadata.value = false;
   }
 };
 
@@ -208,6 +222,8 @@ const upgradeVersion = () => {
 };
 
 const resetEditor = () => {
+  ++metadataRequest;
+  loadingMetadata.value = false;
   editingIndex.value = null;
   eventName.value = buttonEvents.value[0] || "";
   actionCode.value = "";

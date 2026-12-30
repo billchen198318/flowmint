@@ -31,7 +31,7 @@ class FmAiContextBuilderPrivacyTest {
 		ArrayNode output = mapper.createArrayNode();
 		builder.collectComponents(schema, Map.of("items", List.of(Map.of(
 				"name", "visible", "privateNote", "do not send",
-				"pin", "1234", "undeclared", "also private"))), output, "");
+				"pin", "1234", "undeclared", "also private"))), output, "", mapper.readTree("{\"fields\":{}}"), "");
 
 		assertEquals("visible", output.get(0).path("value").get(0).path("name").asText());
 		assertFalse(output.toString().contains("do not send"));
@@ -48,7 +48,7 @@ class FmAiContextBuilderPrivacyTest {
 				""");
 		ArrayNode output = mapper.createArrayNode();
 		builder.collectComponents(schema, Map.of("contact", Map.of(
-				"name", "Alice", "privateNote", "do not send")), output, "");
+				"name", "Alice", "privateNote", "do not send")), output, "", mapper.readTree("{\"fields\":{}}"), "");
 
 		assertEquals("contact.name", output.get(0).path("key").asText());
 		assertEquals("Alice", output.get(0).path("value").asText());

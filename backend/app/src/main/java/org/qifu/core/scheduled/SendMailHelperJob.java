@@ -27,6 +27,8 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import jakarta.mail.MessagingException;
 
@@ -78,14 +80,17 @@ public class SendMailHelperJob extends BaseScheduledTasksProvide {
 	private final ISysMailHelperService<TbSysMailHelper, String> mailHelperService;
 	private final IFmNotificationService notificationService;
 	private final NamedParameterJdbcTemplate jdbcTemplate;
+	private final TransactionTemplate delivery;
 
 	public SendMailHelperJob(
 			ISysMailHelperService<TbSysMailHelper, String> mailHelperService,
 			IFmNotificationService notificationService,
-			@Qualifier("db1JdbcTemplate") NamedParameterJdbcTemplate jdbcTemplate) {
+			@Qualifier("db1JdbcTemplate") NamedParameterJdbcTemplate jdbcTemplate,
+			@Qualifier("transactionManager") PlatformTransactionManager manager) {
 		this.mailHelperService = mailHelperService;
 		this.notificationService = notificationService;
 		this.jdbcTemplate = jdbcTemplate;
+		this.delivery = new TransactionTemplate(manager);
 	}
 
 	@Scheduled(initialDelay = 5000, fixedDelay = 180000)
@@ -135,28 +140,44 @@ public class SendMailHelperJob extends BaseScheduledTasksProvide {
 		if (mail == null) {
 			return;
 		}
+		for (int attempt = 1; attempt <= RETRY_LIMIT; attempt++) {
+			boolean retry = Boolean.TRUE.equals(delivery.execute(status -> deliverOnce(mail)));
+			if (!retry || attempt == RETRY_LIMIT || !pause()) {
+				return;
+			}
+		}
+	}
+
+	private boolean deliverOnce(TbSysMailHelper mail) {
+		// Another scheduler may have selected the same mail before this attempt.
+		var locked = jdbcTemplate.queryForList("""
+				SELECT MAIL_ID FROM tb_sys_mail_helper
+				 WHERE MAIL_ID = :mailId AND SUCCESS_FLAG = 'N'
+				   FOR UPDATE SKIP LOCKED
+				""", java.util.Map.of("mailId", mail.getMailId()), String.class);
+		if (locked.isEmpty()) {
+			return false;
+		}
 		FmNotification notification =
 				notificationService.findEmailByProviderMessageId(mail.getMailId());
-		if (notification != null && !"PENDING".equals(notification.getDeliveryStatus())) {
-			return;
+		if (notification != null && (!"PENDING".equals(notification.getDeliveryStatus())
+				|| (notification.getNextRetryDate() != null && notification.getNextRetryDate().after(new Date())))) {
+			return false;
 		}
 		int attempts = notification == null || notification.getRetryCount() == null
 				? 0 : notification.getRetryCount();
-		while (attempts < RETRY_LIMIT) {
-			try {
-				send(mail);
-				handleSuccess(mail, notification);
-				return;
-			} catch (MailException | UnsupportedEncodingException
-					| MessagingException exception) {
-				attempts++;
-				handleFailure(notification, mail.getMailId(), exception);
-				LOGGER.error("Email delivery failed for mail-id {}. Attempt {} of {}",
-						mail.getMailId(), attempts, RETRY_LIMIT, exception);
-				if (attempts < RETRY_LIMIT && !pause()) {
-					return;
-				}
-			}
+		if (attempts >= RETRY_LIMIT) {
+			return false;
+		}
+		try {
+			send(mail);
+			handleSuccess(mail, notification);
+			return false;
+		} catch (MailException | UnsupportedEncodingException | MessagingException exception) {
+			handleFailure(notification, mail.getMailId(), exception);
+			LOGGER.error("Email delivery failed for mail-id {}. Attempt {} of {}",
+					mail.getMailId(), attempts + 1, RETRY_LIMIT, exception);
+			return attempts + 1 < RETRY_LIMIT;
 		}
 	}
 

@@ -19,6 +19,17 @@ export interface ProcessVersionBundle {
   groovyBindings: GroovyBinding[];
 }
 
+export function missingFormMessage(
+  bindings: Rule[],
+  forms: { formId: string; formVersionNo: number }[],
+): string {
+  const missing = bindings.find(binding => !forms.some(form =>
+    form.formId === binding.formId && form.formVersionNo === binding.formVersionNo,
+  ));
+  if (!missing) return "";
+  return `節點 ${missing.taskDefKey} 找不到可用的表單 ${missing.formId}（V${missing.formVersionNo}）。請確認表單已發布，或在該節點重新綁定表單。`;
+}
+
 const ruleFields = {
   taskForms: ["taskDefKey", "formId", "formVersionNo", "fieldPolicy"],
   taskPolicies: [

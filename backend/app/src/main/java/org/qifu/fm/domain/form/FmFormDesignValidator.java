@@ -252,7 +252,8 @@ public class FmFormDesignValidator {
             }
             rejectExecutableConfiguration(component, componentPath);
             String key = component.path("key").asString("");
-            if (component.path("input").asBoolean(true) && !isLayout(type)) {
+            // Attachment storage uses the leaf key even for files marked input=false.
+            if ("file".equals(type) || (component.path("input").asBoolean(true) && !isLayout(type))) {
                 validateKey(key, componentPath, keys);
             }
             if ("button".equals(type) && "event".equals(component.path("action").asString())) {

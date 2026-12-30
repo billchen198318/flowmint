@@ -26,6 +26,30 @@ import tools.jackson.databind.ObjectMapper;
 
 class FmAttachmentDownloadServiceTest {
 
+    @Test
+    void rejectsTruncatedAndSameLengthCorruptionThenAllowsRestoredDownload() throws Exception {
+        var jdbc = mock(NamedParameterJdbcTemplate.class);
+        var storage = mock(FmAttachmentStorageService.class);
+        var downloads = new FmAttachmentDownloadService(jdbc, mock(FmTenantAccessGuard.class),
+                storage, null, new ObjectMapper(), null, null, null);
+        var date = new java.util.Date();
+        byte[] original = "purchase quotation".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        java.util.Map<String, Object> row = java.util.Map.of("OWNER_ACCOUNT", "owner", "FILE_OID", "oid",
+                "CDATE", date, "FILE_NAME", "quote.pdf", "CONTENT_TYPE", "application/pdf",
+                "FILE_SIZE", original.length, "CONTENT_SHA256",
+                "8049f5d630604f2c057ca6dd3151e9e28a6703a7719eef9e944835d19d8479c8");
+        when(jdbc.queryForList(anyString(), any(MapSqlParameterSource.class))).thenReturn(List.of(row));
+        when(storage.readFormal("T", "oid", date)).thenReturn(new byte[2], new byte[original.length], original);
+        try (var users = org.mockito.Mockito.mockStatic(org.qifu.core.util.UserUtils.class)) {
+            var user = mock(org.qifu.core.model.User.class);
+            when(user.getUsername()).thenReturn("owner");
+            users.when(org.qifu.core.util.UserUtils::getCurrentUser).thenReturn(user);
+            assertThrows(ServiceException.class, () -> downloads.download("T", "file"));
+            assertThrows(ServiceException.class, () -> downloads.download("T", "file"));
+            org.junit.jupiter.api.Assertions.assertArrayEquals(original, downloads.download("T", "file").content());
+        }
+    }
+
     private final FmAttachmentDownloadService service =
             new FmAttachmentDownloadService(
                     mock(NamedParameterJdbcTemplate.class),
@@ -53,6 +77,23 @@ class FmAttachmentDownloadServiceTest {
         assertThrows(ServiceException.class, () -> guarded.listByTask("tenant", "task"));
         assertThrows(ServiceException.class, () -> guarded.download("tenant", "attachment"));
         assertThrows(ServiceException.class, () -> guarded.delete("tenant", "attachment"));
+    }
+
+    @Test
+    void salaryAttachmentFollowsSignedRoles() throws Exception {
+        String manager = """
+                {"default":"READ","fields":{"paySlip":"NONE","items[].proof":"HIDDEN"}}
+                """;
+        String hr = """
+                {"default":"READ","fields":{"paySlip":"READ","items[].proof":"READ"}}
+                """;
+        for (String field : List.of("paySlip", "proof")) {
+            assertFalse(service.historyVisible(List.of(), field));
+            assertFalse(service.historyVisible(List.of(manager), field));
+            assertTrue(service.historyVisible(List.of(hr), field));
+            assertTrue(service.historyVisible(List.of(manager, hr), field));
+        }
+        assertTrue(service.historyVisible(List.of(manager), "publicMemo"));
     }
 
     @Test

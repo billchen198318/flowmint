@@ -24,14 +24,14 @@ public class FmTaskFieldPolicyValidator {
     }
 
     public void validateConfiguration(String fieldPolicy) throws ServiceException {
-        policy(fieldPolicy);
+        parsePolicy(fieldPolicy);
     }
 
     public void validateChanges(
             String fieldPolicy,
             Map<String, Object> currentData,
             Map<String, Object> submittedData) throws ServiceException {
-        JsonNode policy = policy(fieldPolicy);
+        JsonNode policy = parsePolicy(fieldPolicy);
         String defaultPolicy = normalized(policy.path("default").asString("READ"));
         JsonNode fields = policy.path("fields");
         Set<String> keys = new HashSet<>(currentData.keySet());
@@ -161,7 +161,7 @@ public class FmTaskFieldPolicyValidator {
         return ids;
     }
 
-    private JsonNode policy(String fieldPolicy) throws ServiceException {
+    public JsonNode parsePolicy(String fieldPolicy) throws ServiceException {
         try {
             JsonNode policy = objectMapper.readTree(fieldPolicy);
             if (!policy.isObject() || !policy.path("fields").isObject()) {

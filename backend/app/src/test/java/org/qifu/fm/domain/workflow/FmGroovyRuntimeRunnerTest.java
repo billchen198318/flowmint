@@ -8,10 +8,66 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 
+import java.net.InetSocketAddress;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
 import org.junit.jupiter.api.Test;
 import org.qifu.base.exception.ServiceException;
 
+import com.sun.net.httpserver.HttpServer;
+
 class FmGroovyRuntimeRunnerTest {
+
+    @Test
+    void timeoutAfterRemoteAcceptanceDoesNotRepeatPost() throws Exception {
+        var accepted = new AtomicInteger();
+        var release = new CountDownLatch(1);
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/orders", exchange -> {
+            try (exchange) {
+                exchange.getRequestBody().readAllBytes();
+                accepted.incrementAndGet();
+                release.await(15, TimeUnit.SECONDS);
+                exchange.sendResponseHeaders(204, -1);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        try (var handlers = Executors.newVirtualThreadPerTaskExecutor()) {
+            server.setExecutor(handlers);
+            server.start();
+            try {
+                runTimedOutPost(server.getAddress().getPort());
+                assertEquals(1, accepted.get());
+            } finally {
+                release.countDown();
+                server.stop(0);
+            }
+        }
+    }
+
+    private void runTimedOutPost(int port) throws Exception {
+        var runner = new FmGroovyRuntimeRunner(true, false, "", "", "", "", "");
+        String script = """
+                import java.net.URI
+                import java.net.http.HttpClient
+                import java.net.http.HttpRequest
+                import java.net.http.HttpResponse
+                import java.time.Duration
+                def request = HttpRequest.newBuilder(URI.create('http://127.0.0.1:%d/orders'))
+                    .timeout(Duration.ofSeconds(12))
+                    .POST(HttpRequest.BodyPublishers.ofString('test-order')).build()
+                def response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString())
+                return [total: response.statusCode()]
+                """.formatted(port);
+        var request = FmGroovyInProcessTestRequest.bytes("RUN", script);
+        var error = assertThrows(ServiceException.class,
+                () -> runner.execute("T", runner.profile(), request, 5000));
+        assertEquals("GROOVY_TIMEOUT", error.getMessage());
+    }
 
     @Test
     void requiresIndependentRuntimeEnablement() {

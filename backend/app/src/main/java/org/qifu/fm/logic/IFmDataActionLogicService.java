@@ -27,7 +27,8 @@ public interface IFmDataActionLogicService {
 			throws ServiceException;
 
 	DefaultResult<FmDataActionExecutionView> preview(String tenantId, String actionId,
-			Integer versionNo, Map<String, Object> request, String loginAccount)
+			Integer versionNo, Integer expectedLockVersion,
+			Map<String, Object> request, String loginAccount)
 			throws ServiceException;
 
 	DefaultResult<FmDataActionExecutionView> execute(String tenantId,

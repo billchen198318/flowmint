@@ -3,11 +3,29 @@ package org.qifu.fm.domain.workflow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
+import java.util.Date;
 import java.util.Map;
 import org.flowable.engine.ProcessEngineConfiguration;
 import org.junit.jupiter.api.Test;
 import org.qifu.base.exception.ServiceException;
+import org.mockito.ArgumentCaptor;
+import org.qifu.fm.dto.command.FmProcessSubmitCommand;
+import org.qifu.fm.entity.FmEmployeeOrgAssignment;
+import org.qifu.fm.entity.FmFormData;
+import org.qifu.fm.entity.FmFormSnapshot;
+import org.qifu.fm.entity.FmProcessVersion;
+import org.qifu.fm.logic.impl.FmProcessRuntimeLogicServiceImpl;
+import org.qifu.fm.logic.impl.FmRuntimeAuditLogicServiceImpl;
+import org.qifu.fm.service.IFmFormDataService;
+import org.qifu.fm.service.IFmFormSnapshotService;
+import org.qifu.fm.service.IFmTaskActionService;
+import org.qifu.fm.service.IFmTaskAssignmentSnapshotService;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import tools.jackson.databind.ObjectMapper;
 
 class FmGatewayRoutingTest {
     private static final String XML = """
@@ -53,8 +71,34 @@ class FmGatewayRoutingTest {
             var runtime = engine.getRuntimeService();
             var tasks = engine.getTaskService();
             for (var sample : Map.of(100, "finance", 50, "manager", 49, "review").entrySet()) {
-                var instance = runtime.startProcessInstanceByKey("QA_GATEWAY",
-                        Map.of("flowmintFormData", Map.of("amount", sample.getKey())));
+                var forms = mock(IFmFormDataService.class);
+                var snapshots = mock(IFmFormSnapshotService.class);
+                var mapper = new ObjectMapper();
+                var audit = new FmRuntimeAuditLogicServiceImpl(forms, snapshots,
+                        mock(IFmTaskActionService.class), mock(IFmTaskAssignmentSnapshotService.class),
+                        null, null, null, null, null);
+                var service = new FmProcessRuntimeLogicServiceImpl(
+                        null, null, null, null, null, null, null, null, forms, null,
+                        null, null, null, null, null, null, null, null, null, null,
+                        audit, null, mapper, null, null);
+                var command = new FmProcessSubmitCommand("QA", "QA_GATEWAY", "form", 1,
+                        "key", "user", Map.of("amount", sample.getKey()), null, 1);
+                var version = new FmProcessVersion();
+                version.setVersionNo(1);
+                var assignment = new FmEmployeeOrgAssignment();
+                assignment.setOrgUnitId("org");
+                var now = new Date();
+                FmFormData data = ReflectionTestUtils.invokeMethod(service, "insertFormData",
+                        command, assignment, "business", "doc", now);
+                Map<String, Object> variables = ReflectionTestUtils.invokeMethod(service, "runtimeVariables",
+                        command, version, assignment, data, "business", "user");
+                var instance = runtime.startProcessInstanceByKey("QA_GATEWAY", variables);
+                audit.recordSubmit("QA", instance.getId(), data, "user", "user", now);
+                var snapshot = ArgumentCaptor.forClass(FmFormSnapshot.class);
+                verify(snapshots).insert(snapshot.capture());
+                assertEquals(sample.getKey().intValue(), mapper.readTree(
+                        snapshot.getValue().getDataContent()).get("amount").asInt());
+                assertEquals(command.formData(), runtime.getVariable(instance.getId(), "flowmintFormData"));
                 var task = tasks.createTaskQuery().processInstanceId(instance.getId()).singleResult();
                 assertEquals(sample.getValue(), task.getTaskDefinitionKey());
                 tasks.complete(task.getId());

@@ -45,6 +45,7 @@ class FmProcessMonitorLogicServiceImplTest {
                 mock(IFmFormDataService.class), mock(IFmTaskActionService.class),
                 mock(IFmFormSnapshotService.class),
                 mock(org.qifu.fm.service.IFmTaskPolicyService.class),
+                mock(org.qifu.fm.service.IFmEmployeeService.class),
                 mock(IFmTenantAccountService.class),
                 mock(IFmParallelAddSignRuntimeLogicService.class),
                 mock(ObjectMapper.class));
@@ -72,7 +73,8 @@ class FmProcessMonitorLogicServiceImplTest {
                 mock(TaskService.class), mock(IFmProcessInstanceService.class),
                 mock(IFmProcessDefService.class), mock(IFmFormDataService.class),
                 mock(IFmTaskActionService.class), mock(IFmFormSnapshotService.class),
-                mock(org.qifu.fm.service.IFmTaskPolicyService.class), memberships,
+                mock(org.qifu.fm.service.IFmTaskPolicyService.class),
+                mock(org.qifu.fm.service.IFmEmployeeService.class), memberships,
                 mock(IFmParallelAddSignRuntimeLogicService.class), mock(ObjectMapper.class));
         User user = mock(User.class);
         when(user.getUsername()).thenReturn("operator");

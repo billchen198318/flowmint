@@ -21,10 +21,12 @@ import org.qifu.fm.entity.FmFormSnapshot;
 import org.qifu.fm.entity.FmProcessInstance;
 import org.qifu.fm.entity.FmProcessVersion;
 import org.qifu.fm.entity.FmTenant;
+import org.qifu.fm.entity.FmTenantAccount;
 import org.qifu.fm.service.IFmFormDataService;
 import org.qifu.fm.service.IFmFormSnapshotService;
 import org.qifu.fm.service.IFmProcessInstanceService;
 import org.qifu.fm.service.IFmTenantService;
+import org.qifu.fm.service.IFmTenantAccountService;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import tools.jackson.databind.ObjectMapper;
@@ -49,6 +51,11 @@ class FmProcessRuntimeIdempotencyTest {
         tenant.setTenantId("TENANT");
         tenant.setStatus("ACTIVE");
         when(tenants.selectListByParams(anyMap())).thenReturn(result(List.of(tenant)));
+        var accounts = mock(IFmTenantAccountService.class);
+        var membership = new FmTenantAccount();
+        membership.setTenantId("TENANT");
+        membership.setStatus("ACTIVE");
+        when(accounts.selectListByParams(anyMap())).thenReturn(result(List.of(membership)));
         FmFormData form = new FmFormData();
         form.setFormId("SHARED_FORM");
         form.setFormVersionNo(1);
@@ -74,7 +81,7 @@ class FmProcessRuntimeIdempotencyTest {
         when(processes.selectListByParams(anyMap())).thenReturn(result(List.of(process)));
         FmProcessRuntimeLogicServiceImpl logic = new FmProcessRuntimeLogicServiceImpl(
                 null, null, null, null, null, null, null, null, forms, processes,
-                null, null, null, null, null, null, null, null, tenants, null,
+                null, null, null, null, null, null, null, accounts, tenants, null,
                 audit, null, new ObjectMapper(), null, null);
         FmProcessSubmitCommand otherProcess = new FmProcessSubmitCommand(
                 "TENANT", "PROCESS_B", "SHARED_FORM", 1, "SAME_KEY",

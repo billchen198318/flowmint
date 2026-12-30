@@ -23,7 +23,7 @@ export const useRuntimeForm = (options: RuntimeFormOptions) => {
   const { attach: attachDataActionBridge } = useFormioDataActionBridge();
   const { attach: attachCustomJavascript } = useFormCustomJavascript();
   let formInstance: any = null;
-  let detachDataActionBridge: (() => void) | null = null;
+  let detachDataActionBridge: ReturnType<typeof attachDataActionBridge> | null = null;
   let detachCustomJavascript: (() => Promise<void>) | null = null;
   let scriptRunner: FormScriptRunner | null = null;
   let renderGeneration = 0;
@@ -125,5 +125,6 @@ export const useRuntimeForm = (options: RuntimeFormOptions) => {
     destroyForm,
     getFormInstance: () => formInstance,
     getScriptRunner: () => scriptRunner,
+    canSubmitDataActions: () => detachDataActionBridge?.canSubmit() ?? true,
   };
 };

@@ -30,6 +30,19 @@ public class FmAttachmentOrphanCleanupJob {
 
     @Scheduled(initialDelay = 300000, fixedDelay = 21600000)
     public void quarantineOrphans() {
+        // Partial writes have no upload row. Give them their own batch even when .bin files fill the scan.
+        try {
+            for (var partial : storageService.findInterruptedWrites(
+                    Instant.now().minus(24, ChronoUnit.HOURS), BATCH_SIZE)) {
+                try {
+                    storageService.quarantineTemporary(partial);
+                } catch (ServiceException failure) {
+                    LOGGER.warn("Unable to quarantine interrupted upload {}", partial.fileOid());
+                }
+            }
+        } catch (ServiceException failure) {
+            LOGGER.error("Unable to scan interrupted uploads", failure);
+        }
         try {
             for (FmAttachmentStorageService.FormalFile file
                     : storageService.findFormalFilesOlderThan(

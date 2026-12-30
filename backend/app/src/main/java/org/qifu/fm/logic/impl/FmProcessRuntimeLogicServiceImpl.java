@@ -387,7 +387,8 @@ public class FmProcessRuntimeLogicServiceImpl
 		if (StringUtils.isBlank(initiatorAccount)) {
 			throw new ServiceException(BaseSystemMessage.parameterIncorrect());
 		}
-        requireActiveTenant(command.tenantId());
+        // Replaying a submission also reads tenant-scoped document information.
+        validateTenantMembership(command.tenantId(), initiatorAccount);
         FmProcessSubmitView existing = existingSubmission(command, initiatorAccount);
         if (existing != null) {
             return success(existing);
@@ -398,7 +399,6 @@ public class FmProcessRuntimeLogicServiceImpl
         ensureFormBound(command, processVersion);
         FmFormVersion formVersion = publishedFormVersion(command);
         FmEmployee applicant = activeApplicant(command.tenantId(), command.ownerAccount());
-        validateTenantMembership(command.tenantId(), initiatorAccount);
         activeApplicant(command.tenantId(), initiatorAccount);
         authorizeProxy(
                 command.tenantId(), command.processDefId(),

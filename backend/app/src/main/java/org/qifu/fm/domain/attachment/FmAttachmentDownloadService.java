@@ -1,6 +1,9 @@
 package org.qifu.fm.domain.attachment;
 
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -32,7 +35,7 @@ public class FmAttachmentDownloadService {
 
     private static final String ATTACHMENT_SELECT = """
             SELECT a.TENANT_ID, a.ATTACHMENT_ID, a.FIELD_KEY, a.FILE_OID, a.FILE_NAME,
-                   a.CONTENT_TYPE, a.FILE_SIZE, a.CDATE,
+                   a.CONTENT_TYPE, a.FILE_SIZE, a.CONTENT_SHA256, a.CDATE,
                    fd.OWNER_ACCOUNT, pi.INITIATOR_ACCOUNT, pi.PROCESS_INSTANCE_ID,
                    pi.PROCESS_DEF_ID, pi.PROCESS_VERSION_NO
               FROM fm_attachment a
@@ -149,6 +152,15 @@ public class FmAttachmentDownloadService {
         Map<String, Object> row = rows.get(0);
         byte[] content = storageService.readFormal(tenantId,
                 String.valueOf(row.get("FILE_OID")), (Date) row.get("CDATE"));
+        try {
+            if (!(row.get("FILE_SIZE") instanceof Number size) || size.longValue() != content.length
+                    || !HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content))
+                            .equalsIgnoreCase((String) row.get("CONTENT_SHA256"))) {
+                throw new ServiceException("附件內容與上傳紀錄不一致，請聯絡管理員");
+            }
+        } catch (NoSuchAlgorithmException exception) {
+            throw new ServiceException("無法驗證附件內容");
+        }
         return new DownloadFile(String.valueOf(row.get("FILE_NAME")),
                 String.valueOf(row.get("CONTENT_TYPE")), content);
     }

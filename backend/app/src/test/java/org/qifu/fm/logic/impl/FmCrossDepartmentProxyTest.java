@@ -14,6 +14,7 @@ import java.util.Map;
 import org.flowable.engine.delegate.DelegateExecution;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.qifu.base.exception.ServiceException;
 import org.qifu.base.model.DefaultResult;
@@ -83,8 +84,12 @@ class FmCrossDepartmentProxyTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"it", "research"})
-    void storesSelectedUnitButResolvesHeadsFromPrimaryAssignment(String selectedUnit) throws Exception {
+    @CsvSource({
+            "it,49999", "it,50000", "it,52500",
+            "research,49999", "research,50000", "research,52500"
+    })
+    void selectedUnitIsStoredButPrimaryUnitDrivesHeadsDutiesAndLimits(
+            String selectedUnit, int amount) throws Exception {
         var assignments = mock(IFmEmployeeOrgAssignmentService.class);
         var resolver = resolver(assignments);
         var runtime = new FmProcessRuntimeLogicServiceImpl(
@@ -95,10 +100,12 @@ class FmCrossDepartmentProxyTest {
         applicant.setAccount("it");
         applicant.setEmployeeId("it");
         Map<String, Object> data = Map.of("applicantAccount", "it", "applicantAssignmentId", "job-" + selectedUnit,
-                "applicantOrgId", selectedUnit, "totalAmountTwd", 52500);
+                "applicantOrgId", selectedUnit, "totalAmountTwd", amount);
         FmEmployeeOrgAssignment selected = ReflectionTestUtils.invokeMethod(runtime, "selectedOrPrimaryAssignment",
                 "T", applicant, data);
         assertEquals(selectedUnit, selected.getOrgUnitId());
+        assertEquals("it".equals(selectedUnit) ? "Y" : "N", selected.getIsPrimary());
+        assertEquals("job-" + selectedUnit, selected.getEmployeeOrgAssignmentId());
         var mismatched = new java.util.HashMap<>(data);
         mismatched.put("applicantOrgId", "it".equals(selectedUnit) ? "research" : "it");
         var failure = assertThrows(ServiceException.class,
@@ -108,6 +115,8 @@ class FmCrossDepartmentProxyTest {
         FmFormData form = ReflectionTestUtils.invokeMethod(runtime, "insertFormData",
                 command, selected, "business", "number", new java.util.Date());
         assertEquals(selectedUnit, form.getOwnerOrgUnitId());
+        assertEquals("job-" + selectedUnit, json.readTree(form.getDataContent())
+                .path("applicantAssignmentId").asString());
         var version = new FmProcessVersion();
         version.setVersionNo(1);
         Map<String, Object> variables = ReflectionTestUtils.invokeMethod(runtime, "runtimeVariables",
@@ -119,8 +128,19 @@ class FmCrossDepartmentProxyTest {
         assertEquals("it-manager", resolver.resolve(department, source, input).candidates().getFirst().account());
         var approval = rule("amountApproval", "APPROVAL_AUTHORITY");
         approval.setResolverConfig(json.writeValueAsString(Map.of("approvalAuthorityId", "limit")));
-        assertEquals(List.of("it-manager", "it-director"), resolver.resolve(approval, source, input)
-                .candidates().stream().map(candidate -> candidate.account()).toList());
+        assertEquals(amount < 50000 ? List.of("it-manager") : List.of("it-manager", "it-director"),
+                resolver.resolve(approval, source, input).candidates().stream()
+                        .map(candidate -> candidate.account()).toList());
+
+        var duty = rule("unitDuty", "ORG_DUTY");
+        duty.setResolverConfig(json.writeValueAsString(Map.of("dutyId", "it-duty")));
+        assertEquals(List.of("it-officer"), resolver.resolve(duty, source, input).candidates()
+                .stream().map(candidate -> candidate.account()).toList());
+        duty.setResolverConfig(json.writeValueAsString(Map.of("dutyId", "research-duty")));
+        assertEquals("NOT_FOUND", resolver.resolve(duty, source, input).resultStatus());
+        // Control: the same duty is valid for an applicant whose primary unit is research.
+        assertEquals("research-officer", resolver.resolve(duty, "research", input)
+                .candidates().getFirst().account());
     }
 
     @Test
@@ -232,6 +252,9 @@ class FmCrossDepartmentProxyTest {
         when(assignments.selectListByParams(anyMap())).thenAnswer(call -> {
             Map<String, String> params = call.getArgument(0);
             String id = params.get("employeeId");
+            if (id == null && params.getOrDefault("employeeOrgAssignmentId", "").endsWith("-officer")) {
+                return result(assignment(params.get("employeeOrgAssignmentId")));
+            }
             var job = assignment(id);
             job.setIsPrimary("Y");
             if ("it".equals(id) && "job-research".equals(params.get("employeeOrgAssignmentId"))) {
@@ -245,7 +268,12 @@ class FmCrossDepartmentProxyTest {
                 result(assignment((String) ((Map<?, ?>) call.getArgument(0)).get("employeeId"))));
         when(units.selectListByParams(anyMap(), anyString(), anyString())).thenAnswer(call -> {
             var unit = new FmOrgUnitVersion();
-            unit.setParentOrgUnitId(((Map<?, ?>) call.getArgument(0)).get("orgUnitId") + "-division");
+            String id = (String) ((Map<?, ?>) call.getArgument(0)).get("orgUnitId");
+            unit.setOrgUnitId(id);
+            unit.setUnitType(id.endsWith("-division") ? "COMPANY" : "DEPARTMENT");
+            if (!"root".equals(id)) {
+                unit.setParentOrgUnitId(id.endsWith("-division") ? "root" : id + "-division");
+            }
             return result(unit);
         });
         when(heads.selectListByParams(anyMap(), anyString(), anyString())).thenAnswer(call -> {
@@ -275,8 +303,26 @@ class FmCrossDepartmentProxyTest {
         });
         when(authorities.selectListByParams(anyMap())).thenReturn(result(new FmApprovalAuthority()));
         when(limits.findByAuthority("T", "limit")).thenReturn(authorityRules);
+        var duties = mock(IFmOrgDutyService.class);
+        var members = mock(IFmEmployeeDutyService.class);
+        when(duties.selectListByParams(anyMap())).thenAnswer(call -> {
+            Map<String, Object> params = call.getArgument(0);
+            assertEquals("T", params.get("tenantId"));
+            if ((params.get("orgUnitId") + "-duty").equals(params.get("dutyId"))) {
+                return result(new FmOrgDuty());
+            }
+            var empty = new DefaultResult<List<FmOrgDuty>>();
+            empty.setValue(List.of());
+            return empty;
+        });
+        when(members.selectListByParams(anyMap(), anyString(), anyString())).thenAnswer(call -> {
+            var member = new FmEmployeeDuty();
+            String duty = (String) ((Map<?, ?>) call.getArgument(0)).get("dutyId");
+            member.setEmployeeOrgAssignmentId(duty.replace("-duty", "-officer"));
+            return result(member);
+        });
         return new FmAssignmentResolverService(employees, assignments, heads, units, null, null,
-                titles, levels, null, null, authorities, limits, new FmApprovalAuthorityConditionEvaluator(json),
+                titles, levels, members, duties, authorities, limits, new FmApprovalAuthorityConditionEvaluator(json),
                 memberships, json);
     }
 

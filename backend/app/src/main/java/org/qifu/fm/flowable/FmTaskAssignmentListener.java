@@ -400,10 +400,23 @@ public class FmTaskAssignmentListener implements TaskListener {
                 && StringUtils.isNotBlank(processInstanceId)
                 && !accounts.contains(context.initiatorAccount());
         applySelfApprovalPolicy(policy, context.initiatorAccount(), accounts, candidates);
+        Set<String> duplicates = new LinkedHashSet<>(accounts);
         applyDuplicatePolicy(policy, context.tenantId(), processInstanceId,
                 accounts, candidates);
+        duplicates.removeAll(accounts);
         if (accounts.isEmpty() && !allowCompletedChain) {
-            throw new ServiceException("套用自簽與重複簽核政策後沒有可指派的簽核人");
+            String reason = duplicates.isEmpty() ? "" : "（重複簽核政策 " + policy.getDuplicatePolicy() + "）";
+            throw new ServiceException("套用自簽與重複簽核政策後沒有可指派的簽核人" + reason);
+        }
+        if (!duplicates.isEmpty()) {
+            for (var step : resolutionPath) {
+                var original = (List<?>) step.get("accounts");
+                var skipped = original.stream().filter(duplicates::contains).distinct().toList();
+                if (!skipped.isEmpty()) {
+                    step.put("duplicatePolicy", policy.getDuplicatePolicy());
+                    step.put("excludedDuplicateAccounts", skipped);
+                }
+            }
         }
         String resolverType = rules.size() == 1
                 ? rules.getFirst().getResolverType() : "COMPOSITE";

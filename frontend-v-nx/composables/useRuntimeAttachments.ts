@@ -91,6 +91,33 @@ export const attachmentLocations = (data: any, components: any[]) => {
   return locations;
 };
 
+export const downloadFormalAttachment = async (
+  tenantId: string,
+  attachment: { attachmentId: string; fileName: string; fileSize: number },
+) => {
+  try {
+    const content: unknown = await useApi(
+      `/fm/attachments/${attachment.attachmentId}/download`,
+      { responseType: "blob", headers: { "X-FlowMint-Tenant": tenantId } },
+    );
+    if (!(content instanceof Blob) || !content.size || content.size !== Number(attachment.fileSize)) {
+      toast.warning("附件下載不完整，請重新下載。若仍失敗，請聯絡管理員。");
+      return;
+    }
+    const url = URL.createObjectURL(content);
+    try {
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = attachment.fileName;
+      anchor.click();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  } catch {
+    toast.warning("附件下載失敗，請檢查連線後重新下載。若仍失敗，請聯絡管理員。");
+  }
+};
+
 export const useRuntimeAttachments = (options: RuntimeAttachmentOptions) => {
   const attachmentFields = ref<any[]>([]);
   const attachmentFiles = ref<Record<string, any[]>>({});
@@ -99,6 +126,7 @@ export const useRuntimeAttachments = (options: RuntimeAttachmentOptions) => {
   const uploadSessionId = ref("");
   const uploadBatchExpiresDate = ref("");
   const uploadingField = ref("");
+  const pendingDeletes = ref(0);
   let attachmentGeneration = 0;
 
   const ok = (response: any) =>
@@ -114,6 +142,7 @@ export const useRuntimeAttachments = (options: RuntimeAttachmentOptions) => {
 
   const resetAttachments = () => {
     attachmentGeneration += 1;
+    pendingDeletes.value = 0;
     schemaComponents = [];
     hasFileComponents = false;
     attachmentFields.value = [];
@@ -371,14 +400,19 @@ export const useRuntimeAttachments = (options: RuntimeAttachmentOptions) => {
       rebuildAttachmentFields(attachmentId);
       return;
     }
-    const response: any = await attachmentPost("/sessions/files/delete", {
-      uploadSessionId: sessionId,
-      attachmentId,
-    });
-    if (generation !== attachmentGeneration || sessionId !== uploadSessionId.value) return;
-    if (!ok(response)) return showError(response, "附件刪除失敗");
-    // A grid row may have moved or disappeared while the request was in flight.
-    rebuildAttachmentFields(attachmentId);
+    pendingDeletes.value++;
+    try {
+      const response: any = await attachmentPost("/sessions/files/delete", {
+        uploadSessionId: sessionId,
+        attachmentId,
+      });
+      if (generation !== attachmentGeneration || sessionId !== uploadSessionId.value) return;
+      if (!ok(response)) return showError(response, "附件刪除失敗");
+      // A grid row may have moved or disappeared while the request was in flight.
+      rebuildAttachmentFields(attachmentId);
+    } finally {
+      if (generation === attachmentGeneration) pendingDeletes.value--;
+    }
   };
 
   return {
@@ -387,6 +421,7 @@ export const useRuntimeAttachments = (options: RuntimeAttachmentOptions) => {
     uploadSessionId,
     uploadBatchExpiresDate,
     uploadingField,
+    pendingDeletes,
     resetAttachments,
     prepareAttachmentFields,
     refreshAttachmentFields,

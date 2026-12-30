@@ -369,12 +369,13 @@ export const bpmnDesignerGuide: BpmnGuideSection[] = [
     ],
     examples: [
       {
-        title: "由編輯器產生的條件格式（欄位必須存在於實際表單）",
+        title: "由編輯器產生的條件格式（欄位須存在於所有綁定表單）",
         code: '${flowmintFormData.totalAmountTwd >= 100000}\n${flowmintFormData.category == "IT" && flowmintFormData.totalAmountTwd > 50000}\n${flowmintFormData.requiresLegal == true}',
       },
     ],
     notes: [
       "目前使用單一 AND 或 OR 組合；不要混合兩者或填入函式、任意 JavaScript、JUEL method、括號運算及未支援的欄位路徑。文字值使用雙引號。",
+      "同一流程版本中，每張 User Task 綁定的表單都必須包含 Gateway 條件引用的所有欄位 key。即使表單只在分流後使用，缺少任一 key 也會阻擋發布。例如條件使用 amount，請確認每張表單都有 amount，再重新發布流程。",
       "Grid 明細不可直接逐列寫 Gateway 條件。先在表單準備彙總金額或布林欄位，再用該欄位分流。",
       "若欄位清單為空，先確認已發布表單綁定、欄位 key 與共同可用欄位；看到「既有條件不是受支援的結構化格式」時，重新配置受支援條件再套用。",
     ],

@@ -225,14 +225,22 @@ public class FmAttachmentStorageService {
 
     public List<TemporaryFile> findTemporaryFilesOlderThan(Instant cutoff, int maximum)
             throws ServiceException {
+        return findTemporaryFiles(cutoff, maximum, ".bin");
+    }
+
+    List<TemporaryFile> findInterruptedWrites(Instant cutoff, int maximum) {
+        return findTemporaryFiles(cutoff, maximum, ".bin.part");
+    }
+
+    private List<TemporaryFile> findTemporaryFiles(Instant cutoff, int maximum, String suffix) {
         List<TemporaryFile> result = new ArrayList<>();
         if (!Files.exists(root)) return result;
         try (var paths = Files.walk(root, 5)) {
-            paths.filter(Files::isRegularFile)
-                    .filter(path -> path.getFileName().toString().endsWith(".bin"))
+            paths.filter(path -> path.getFileName().toString().endsWith(suffix))
+                    .filter(path -> Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS))
                     .filter(path -> modifiedBefore(path, cutoff))
                     .forEach(path -> {
-                        if (result.size() < maximum) addTemporaryFile(result, path);
+                        if (result.size() < maximum) addTemporaryFile(result, path, suffix);
                     });
             return result;
         } catch (IOException exception) {
@@ -240,13 +248,13 @@ public class FmAttachmentStorageService {
         }
     }
 
-    private void addTemporaryFile(List<TemporaryFile> result, Path path) {
+    private void addTemporaryFile(List<TemporaryFile> result, Path path, String suffix) {
         Path relative = root.relativize(path.toAbsolutePath().normalize());
         if (relative.getNameCount() != 4
                 || !"temporary".equals(relative.getName(1).toString())) return;
         String name = path.getFileName().toString();
         result.add(new TemporaryFile(relative.getName(0).toString(),
-                relative.getName(2).toString(), Strings.CS.removeEnd(name, ".bin"), path));
+                relative.getName(2).toString(), Strings.CS.removeEnd(name, suffix), path));
     }
 
     public Path quarantineTemporary(TemporaryFile file) throws ServiceException {

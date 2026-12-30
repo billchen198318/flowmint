@@ -43,6 +43,7 @@ class FmParallelAddSignLifecycleServiceTest {
         TaskQuery query = mock(TaskQuery.class);
         when(batchService.findByProcessInstance("tenant", "process"))
                 .thenReturn(List.of(batch));
+        when(batchService.lockByOid("tenant", "batch-1")).thenReturn(batch);
         when(memberService.findByBatch("tenant", "batch-1"))
                 .thenReturn(List.of(pending, completed));
         when(taskService.createTaskQuery()).thenReturn(query);
@@ -75,6 +76,7 @@ class FmParallelAddSignLifecycleServiceTest {
         FmTaskParallelAddSign batch = batch("batch-1", "WAITING", 3);
         when(batchService.findByProcessInstance("tenant", "process"))
                 .thenReturn(List.of(batch));
+        when(batchService.lockByOid("tenant", "batch-1")).thenReturn(batch);
         when(memberService.findByBatch("tenant", "batch-1"))
                 .thenReturn(List.of());
         when(memberService.cancelPendingByBatch("tenant", "batch-1"))
@@ -90,6 +92,7 @@ class FmParallelAddSignLifecycleServiceTest {
             String oid, String status, int lockVersion) {
         FmTaskParallelAddSign batch = new FmTaskParallelAddSign();
         batch.setOid(oid);
+        batch.setProcessInstanceId("process");
         batch.setStatus(status);
         batch.setLockVersion(lockVersion);
         return batch;

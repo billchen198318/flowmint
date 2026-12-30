@@ -211,7 +211,7 @@ public class FMPROG006D0002Controller extends CoreApiSupport {
 		try {
 			String account = UserUtils.getCurrentUser().getUsername();
 			setDefaultResponseJsonResult(actionLogicService.preview(
-					command.tenantId(), actionId, versionNo,
+					command.tenantId(), actionId, versionNo, command.lockVersion(),
 					safeRequest(command.request()), account),
 					result);
 		} catch (Exception exception) {

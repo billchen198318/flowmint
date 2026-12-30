@@ -78,6 +78,19 @@ export function setCsrfTokenStorage(token: string) {
   }
 }
 
+// Only forced login navigation may bypass the unsaved form warning.
+let redirectingToLogin = false;
+
+export function isRedirectingToLogin() {
+  return redirectingToLogin;
+}
+
+export function redirectToLogin() {
+  if (typeof window === 'undefined' || redirectingToLogin) return;
+  redirectingToLogin = true;
+  window.location.replace('/login');
+}
+
 export function userLogoutClearCookie() {
   const config = useRuntimeConfig();
   // Use a separate axios instance or direct call to avoid interceptor loop
@@ -244,11 +257,8 @@ export function getAxiosInstance() {
         case 401:
           const refreshTokeUrl = config.public.apiUrl + '/auth/refreshNewToken';
           if (url.indexOf('/auth/refreshNewToken') > -1) {
-            if (typeof window !== 'undefined') {
-              alert('請重新登入系統!');
-              window.location.href = '/login';
-            }
-            return error.response;
+            // Let the refresh owner reject queued requests and log out once.
+            return Promise.reject(error);
           }
           
           if (!isExcluded && !error.__isRefreshed) {
@@ -273,7 +283,7 @@ export function getAxiosInstance() {
                 if (!response.data) {
                   if (typeof window !== 'undefined') {
                     alert('請重新登入系統!');
-                    window.location.href = '/login';
+                    redirectToLogin();
                   }
                   processQueue(new Error('no data'), null);
                   reject(response);
@@ -288,7 +298,7 @@ export function getAxiosInstance() {
                 userLogoutClearCookie();
                 if (typeof window !== 'undefined') {
                   alert(`${err.response?.status || 'Unknown'}: 作業逾時或無相關使用授權，請重新登入`);
-                  window.location.href = '/login';
+                  redirectToLogin();
                 }
                 if (err && typeof err === 'object') err.__isRefreshed = true;
                 reject(err);

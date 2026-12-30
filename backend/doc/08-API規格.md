@@ -6,6 +6,8 @@
 
 流程發布 `POST /api/FM_PROG004D0001/version/publish` 的請求範例為 `{"oid":"版本OID","expectedLockVersion":3,"initiatorAccount":"tester","formData":{"amount":1000}}`。有啟用指派規則時必須提供測試帳號與表單物件，無須欄位時使用 `{}`。後端以 `form` 包裝資料，逐條檢查啟用規則。發布必須傳入儲存草稿回應中同一 OID 的 `lockVersion` 作為 `expectedLockVersion`。僅傳 oid 的舊客戶端須同步更新。
 
+Data Action 預覽 `POST /api/FM_PROG006D0002/{actionId}/versions/{versionNo}/preview` 使用已儲存草稿。請求範例為 `{"tenantId":"A01","lockVersion":0,"request":{},"commit":false}`。路徑的 `versionNo` 為草稿版號，`lockVersion` 取自同一次載入或儲存的主檔。兩者用途不同，同一草稿每次另存均可能改變主檔鎖定版本。缺少或傳入過期的鎖定版本會拒絕預覽，舊版設計器需同步更新。
+
 Data Action 發布 `POST /api/FM_PROG006D0002/publish` 須傳入同一次載入或儲存回應中的主檔 `oid` 與 `lockVersion`，例如 `{"oid":"主檔OID","lockVersion":5}`。畫面修改須先儲存。版本缺漏或不符時拒絕發布，請重新載入核對草稿，避免自動重試發布他人修改的內容。
 
 表單設計器 `FM_PROG005D0001` 的 `/version/save-draft` 與 `/version/publish` 均須傳入 `expectedContentSha256`。儲存時使用載入的草稿 `contentSha256`，發布時使用剛儲存成功的同一版本回傳值。版本不符須重新載入並核對內容。

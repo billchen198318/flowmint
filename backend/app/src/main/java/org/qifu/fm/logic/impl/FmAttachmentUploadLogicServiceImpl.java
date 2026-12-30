@@ -250,7 +250,8 @@ public class FmAttachmentUploadLogicServiceImpl
         parameters.put("versionNo", versionNo);
         FmFormVersion version = formVersionService.selectListByParams(parameters).getValue()
                 .stream().findFirst().orElse(null);
-        if (version == null || !Set.of("DRAFT", "PUBLISHED").contains(version.getVersionStatus())) {
+        // A published process can still pin a previous form version after a new release.
+        if (version == null || !Set.of("DRAFT", "PUBLISHED", "RETIRED").contains(version.getVersionStatus())) {
             throw new ServiceException("找不到可使用的表單版本");
         }
     }

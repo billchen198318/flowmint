@@ -12,5 +12,6 @@ public record FmActiveTaskOperationsView(
         Date dueDate,
         boolean parallelAddSign,
         boolean reassignable,
-        String blockedReason) {
+        String blockedReason,
+        String assigneeWarning) {
 }

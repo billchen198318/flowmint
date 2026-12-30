@@ -50,6 +50,7 @@ import org.qifu.fm.service.IFmTaskPolicyService;
 import org.qifu.fm.service.IFmTaskParallelAddSignMemberService;
 import org.qifu.fm.service.IFmTaskParallelAddSignService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -336,7 +337,7 @@ public class FmIncidentOperationsLogicServiceImpl
     }
 
     @Override
-    @Transactional(readOnly = false, rollbackFor = Exception.class)
+    @Transactional(readOnly = false, rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public DefaultResult<FmTaskActionResultView> terminate(
             String tenantId, FmProcessTerminateRequest request) throws ServiceException {
         requireOperator(tenantId);

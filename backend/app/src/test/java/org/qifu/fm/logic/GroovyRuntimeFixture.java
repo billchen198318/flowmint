@@ -77,11 +77,20 @@ final class GroovyRuntimeFixture {
     }
 
     static IFmGroovyRuntimeInputLogicService.LoadedInput loaded(String invocation, Instant startedAt) throws Exception {
+        return loaded(invocation, startedAt, FORM_DATA, 3, 4);
+    }
+
+    static IFmGroovyRuntimeInputLogicService.LoadedInput previousRevision() throws Exception {
+        return loaded("invocation", START, "{\"amount\":8,\"applicantAccount\":\"old-account\"}", 2, 3);
+    }
+
+    private static IFmGroovyRuntimeInputLogicService.LoadedInput loaded(String invocation, Instant startedAt,
+            String form, int revision, int lock) throws Exception {
         var preparation = preparation();
         var context = new TrustedContext("T", "P", 1, "instance", "calculate", invocation, startedAt,
                 "business", "DOC001", "applicant", "initiator", "ORG");
         return new IFmGroovyRuntimeInputLogicService.LoadedInput("T", "execution", "instance", "P", 1,
-                "calculate", "data", 4, FORM_DATA, preparation.input(FORM_DATA, context, 3), preparation);
+                "calculate", "data", lock, form, preparation.input(form, context, revision), preparation);
     }
 
     static <T> DefaultResult<List<T>> result(List<T> values) {

@@ -36,6 +36,7 @@ export const useFormioDataActionBridge = () => {
     const isActive = () => !disposed && activeGeneration === generation;
     const detachCallbacks: Array<() => void> = [];
     const inFlight = new Set<string>();
+    const unresolved = new Set<string>();
     const bindings = uiSchema.dataActions || [];
     const bindingIdCounts = bindings.reduce<Map<string, number>>(
       (counts, binding) => {
@@ -53,10 +54,23 @@ export const useFormioDataActionBridge = () => {
         configuredBindingId && bindingIdCounts.get(configuredBindingId) === 1
           ? configuredBindingId
           : `legacy-${bindingIndex}-${binding.event}-${binding.actionCode}`;
-      const handler = async () => {
-        if (!isActive() || inFlight.has(runtimeBindingId)) return;
+      let queuedRequest: string | undefined;
+      const mapsFields = Object.keys(binding.responseMapping || {}).length > 0;
+      const currentRequest = () => JSON.stringify(buildDataActionRequest(
+        binding.requestMapping, formio.submission?.data || {},
+      ));
+      const handler = async (): Promise<void> => {
+        if (!isActive()) return;
+        if (inFlight.has(runtimeBindingId)) {
+          if (mapsFields) queuedRequest = currentRequest();
+          return;
+        }
         inFlight.add(runtimeBindingId);
-        const submissionData = formio.submission?.data || {};
+        if (mapsFields) unresolved.add(runtimeBindingId);
+        let submissionData = formio.submission?.data || {};
+        let requestKey: string | undefined;
+        queuedRequest = undefined;
+        const stale = () => mapsFields && currentRequest() !== requestKey;
         try {
           try {
             validateDataActionTargets(binding);
@@ -70,10 +84,8 @@ export const useFormioDataActionBridge = () => {
           }
           let request: Record<string, unknown>;
           try {
-            request = buildDataActionRequest(
-              binding.requestMapping,
-              submissionData,
-            );
+            requestKey = currentRequest();
+            request = JSON.parse(requestKey);
           } catch (error) {
             toast.error(
               escapeQifuHtmlMsg(
@@ -100,20 +112,25 @@ export const useFormioDataActionBridge = () => {
           let applyingResponse = false;
           let execution: Awaited<ReturnType<typeof execute>>;
           try {
+            if (!isActive() || stale()) return;
             execution = await execute(binding, {
               tenantId,
               submissionData,
               requestData: request,
             });
-            if (!isActive()) return;
+            if (!isActive() || stale()) return;
+            submissionData = formio.submission?.data || submissionData;
             applyingResponse = true;
             applyResponse(binding, execution, submissionData);
             if (binding.statusTarget) {
               setFormDataPath(submissionData, binding.statusTarget, "SUCCESS");
             }
             await refreshSubmission(formio, submissionData);
+            unresolved.delete(runtimeBindingId);
           } catch (error: unknown) {
             if (!isActive()) return;
+            if (!applyingResponse && stale()) return;
+            submissionData = formio.submission?.data || submissionData;
             const message = applyingResponse
               ? `Data Action 回填失敗：${error instanceof Error ? error.message : "未知錯誤"}`
               : error instanceof Error ? error.message : "Data Action 執行失敗";
@@ -163,19 +180,39 @@ export const useFormioDataActionBridge = () => {
           if (isActive()) toast.success(`${binding.actionCode} 執行成功`);
         } finally {
           inFlight.delete(runtimeBindingId);
+          // Only repeat a user-triggered lookup when its mapped input changed.
+          if (isActive() && requestKey !== undefined && stale()) {
+            if (queuedRequest === currentRequest()) {
+              await handler();
+            } else if (unresolved.has(runtimeBindingId)) {
+              const data = formio.submission?.data || {};
+              const message = "連動輸入已變更，請重新執行連動";
+              if (binding.statusTarget) setFormDataPath(data, binding.statusTarget, "ERROR");
+              if (binding.errorTarget) setFormDataPath(data, binding.errorTarget, message);
+              toast.warning(message);
+            }
+          }
         }
       };
       formio.on(binding.event, handler);
       detachCallbacks.push(() => formio.off?.(binding.event, handler));
     }
 
-    return () => {
+    const detach = () => {
       if (disposed) return;
       disposed = true;
       activeGeneration = null;
       detachCallbacks.forEach((detach) => detach());
       inFlight.clear();
     };
+    const canSubmit = () => {
+      if (!isActive()) return false;
+      if (inFlight.size) toast.warning("欄位連動中，請稍後再送出");
+      else if (unresolved.size) toast.warning("欄位連動未完成，請重新執行連動後再送出");
+      else return true;
+      return false;
+    };
+    return Object.assign(detach, { canSubmit });
   };
 
   return { attach };

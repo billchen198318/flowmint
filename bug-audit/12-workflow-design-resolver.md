@@ -140,12 +140,10 @@
 
 ### BUG-094：Gateway 欄位發布檢查要求所有 Task 表單都含同一欄位
 
-- **2026-12-19 已完成覆核（指定識別 GPT-6.3-Astra）**。待契約確認。validateGatewayFormFieldsForPublish 仍逐張檢查全部 Task 表單。需確認是否只限起單表單，未標為已修正。
-
-- 嚴重度：中。性質：Java 發布驗證過度限制；現有流程均使用單一表單，無多表單情境重現。
-- 預期：每個 User Task 各自綁定一張已發布表單；Gateway 使用的欄位應針對實際提供該條件資料的表單或流程資料契約驗證，不應要求與該 Gateway 無關的其他 Task 表單也含同名欄位。
-- 實際：`saveTaskForms()` 允許不同 Task 綁定不同表單；`validateGatewayFormFieldsForPublish()` 卻先擷取 BPMN 中全部 `flowmintFormData.*` 欄位，再對流程的每一筆 Task Form Rule 重複檢查完整欄位集合。只要某張其他 Task 表單缺少其中一欄，就阻擋整個流程發布，即使該欄位在條件使用時已由另一張綁定表單提供。
-- 證據：`backend/doc/04-流程與表單規格.md` 第 8 節的每 Task 單一 Form 規格、`FmProcessDefLogicServiceImpl.saveTaskForms()`／`validateGatewayFormFieldsForPublish()`、`FmBpmnDesignValidator.referencedFormFields()`。MariaDB 唯讀查詢顯示現有 4 個已發布流程版本各只有 1 種表單，未用現況重現多表單發布。
+- **2026-12-29 已確認為預期行為，非缺陷。** 取代 2026-12-19 的待確認判定。
+- 同一流程版本中，每張 User Task 綁定的表單都必須包含 Gateway 條件引用的所有欄位 key。即使表單只在分流後使用，缺少任一 key 也會阻擋發布。
+- T03 實測只有起單表單有 amount、兩張都沒有時均拒絕發布。兩張都有時發布成功，50 和 51 分別走預設與額外審核路徑並結案。詳見 [第三輪實測紀錄](../BUG_AUDIT_NEW_3.md)。
+- 保留 validateGatewayFormFieldsForPublish 逐張檢查的邏輯。
 
 ### BUG-095：已發布流程引用的核決權限可原地修改並改變後續簽核結果
 
@@ -439,7 +437,7 @@
 - **BUG-090 — 已修正（程式與定向測試確認）：**原條件格式檢查只涵蓋多出口 Gateway；Start Event 與單出口 Gateway 的任意條件可通過。現在所有 Sequence Flow 的非空條件都須符合受控比較式，多出口 Gateway 與 Parallel Gateway 仍保留原有額外限制。`FmBpmnDesignValidatorTest` 已加入兩條繞過路徑的拒絕案例並通過。
 - **BUG-092 — 已修正（程式確認）：**起單授權原本僅從 ACTIVE 成員與期間收集群組 ID，沒有查群組主檔。現在只保留仍為 ACTIVE 的群組 ID，停用群組的成員不再命中起單政策。
 - **BUG-093 — 已修正（畫面回報，程式確認）：**原畫面在主檔儲存成功後立即提示成功，草稿失敗時形成互相矛盾的訊息。現在完成兩步後才顯示完整成功；草稿回應失敗或網路例外時明確指出主檔已保存、草稿未保存或未確認。兩個 API 仍各自交易，部分保存情境須依畫面提示重新載入檢查。前端 `npm run build` 通過。
-- **BUG-094 — 待契約確認，未修改：**確實存在「將所有 Gateway 欄位對每張 Task 表單檢查」的程式路徑；但 Runtime 的 `FORM_DATA` 由起單選定的表單資料提供，現行規格未明確界定多張 Task 表單對同一 Gateway 欄位的來源與可達性。尚不能只因另一張 Task 表單缺欄位就斷定發布檢查是誤判或應放寬；需先定義來源契約並用多表單流程驗證。
+- **BUG-094 已結案。** T03 驗收通過，維持全部綁定表單的欄位檢查。
 - 後端 `mvn -q -pl app -am -DskipTests test-compile`，以及 `FmProcessGroovyDraftLogicTest`、`FmGroovyPublicationLogicTest`、`FmProcessMultiInstanceBpmnTest`、`FmFormalHeadSelectionTest` 通過；尚未以雙連線部署競態或失效主管資料重現。其餘第 12 單元條目未在本輪標示修復。
 
 ### 2026-10-07 修復複核（續）

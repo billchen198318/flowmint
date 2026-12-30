@@ -169,7 +169,7 @@ WHERE DEPARTMENT_ID = :departmentId
           <section>
             <h3 class="h6">9. Preview 與 Rollback</h3>
             <ol>
-              <li>先儲存草稿，再輸入符合 Request Mapping 的測試 JSON。</li>
+              <li>先儲存草稿，再輸入符合 Request Mapping 的測試 JSON。若其他人已另存同一草稿，請重載並核對內容後再執行 Preview。修改設定或測試 JSON 會清除前次結果。</li>
               <li>Preview 預設 <code>commit=false</code>，資料庫異動會 Rollback，但仍應使用隔離測試資料。</li>
               <li>檢查每個 Step 的結果、affected rows、generated key、耗時與錯誤。</li>
               <li>Preview 成功不等於正式 Runtime 已驗收；發布後仍須由 Form Binding 或 BPMN System Task 執行真實流程測試。</li>

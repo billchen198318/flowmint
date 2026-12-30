@@ -56,6 +56,31 @@ class FmDataActionVersionIsolationTest {
     }
 
     @Test
+    void previewRejectsMissingAndStaleLockBeforeReadingOrExecutingSteps() throws Exception {
+        var current = action();
+        current.setLockVersion(2);
+        when(actions.selectListByParams(any(), anyString(), anyString()))
+                .thenReturn(result(List.of(current)));
+        assertThrows(ServiceException.class, () -> logic.preview("tenant", "id", 1, null, Map.of(), "user"));
+        assertThrows(ServiceException.class, () -> logic.preview("tenant", "id", 1, 1, Map.of(), "user"));
+        verifyNoInteractions(versions, steps, executor);
+    }
+
+    @Test
+    void previewAcceptsCurrentLockAndExecutesOnlyAsPreview() throws Exception {
+        when(actions.selectListByParams(any(), anyString(), anyString()))
+                .thenReturn(result(List.of(action())));
+        when(versions.selectListByParams(any(), anyString(), anyString()))
+                .thenReturn(result(List.of(version("DRAFT"))));
+        when(steps.selectListByParams(any(), anyString(), anyString()))
+                .thenReturn(result(List.of()));
+        when(executor.execute(any(), eq(1), any(), any(), eq("user"), eq(true)))
+                .thenReturn(new FmDataActionExecutionView("run", "CODE", 1, true, Map.of()));
+        logic.preview("tenant", "id", 1, 0, Map.of(), "user");
+        verify(executor).execute(any(), eq(1), any(), any(), eq("user"), eq(true));
+    }
+
+    @Test
     void publishedExecutionReadsVersionConfigurationAfterMasterChanges() throws Exception {
         FmDataAction action = action();
         action.setPoolId("draft-pool");

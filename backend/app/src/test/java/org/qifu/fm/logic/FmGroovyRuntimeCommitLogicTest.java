@@ -159,6 +159,22 @@ class FmGroovyRuntimeCommitLogicTest {
     }
 
     @Test
+    void recalculatedWritePreservesLatestFieldsAndSnapshotsNextRevision() throws Exception {
+        row.setParentInvocationId("previous-invocation");
+        apply();
+        var saved = ArgumentCaptor.forClass(String.class);
+        verify(forms).updateDataContent(eq("T"), eq("data"), saved.capture(), eq(4));
+        var data = JsonMapper.builder().build().readTree(saved.getValue());
+        assertEquals(12.5, data.path("amount").asDouble());
+        assertEquals(25, data.path("total").asInt());
+        assertEquals("forged-form-account", data.path("applicantAccount").asString());
+        var snapshot = ArgumentCaptor.forClass(FmFormSnapshot.class);
+        verify(snapshots).insertSystemTaskSnapshot(snapshot.capture());
+        assertEquals(4, snapshot.getValue().getRevisionNo());
+        assertEquals(saved.getValue(), snapshot.getValue().getDataContent());
+    }
+
+    @Test
     void mandatoryProxyCannotCreateAnIndependentSuccessTransaction() {
         assertThrows(IllegalTransactionStateException.class, () -> logic.apply(engine, evaluation));
         assertEquals(0, transactions.commits);

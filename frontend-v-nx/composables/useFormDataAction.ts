@@ -151,7 +151,7 @@ export const useFormDataAction = () => {
       const resolved = findPath(execution.data, responsePath);
       if (!resolved.found) {
         throw new Error(
-          `Data Action ${binding.actionCode} 回應缺少來源路徑：${responsePath}`,
+          `${binding.actionCode} 回應缺少欄位「${responsePath}」。本次回填欄位均保留原值，請確認輸入後重新查詢。`,
         );
       }
       pendingWrites.push([normalizedTarget, resolved.value]);

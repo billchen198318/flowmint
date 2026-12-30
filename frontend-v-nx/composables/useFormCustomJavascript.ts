@@ -16,6 +16,7 @@ interface FormioRuntime {
   on: (event: string, handler: (...args: any[]) => void) => void;
   off?: (event: string, handler: (...args: any[]) => void) => void;
   getComponent?: (key: string) => any;
+  setValue?: (submission: Record<string, unknown>, flags: { noUpdateEvent: boolean }) => unknown;
   setSubmission?: (submission: Record<string, unknown>) => Promise<unknown>;
   redraw?: () => Promise<unknown> | unknown;
 }
@@ -321,6 +322,14 @@ export const useFormCustomJavascript = () => {
           },
           redraw: async () => {
             assertHookActive();
+            // Form.io setSubmission queues a change even when the data is identical.
+            // Refresh the controls without treating this hook's own redraw as user input.
+            if (checkChanges && options.form.setValue) {
+              assertActive();
+              await options.form.setValue(options.form.submission || { data }, { noUpdateEvent: true });
+              assertActive();
+              return;
+            }
             return context.redraw();
           },
           notify: {
